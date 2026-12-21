@@ -163,18 +163,33 @@ $('every').onchange = e => {
   setEvery(Number(v));
 };
 
-// ---------- القايمة ----------
-let cache = null, toteCache = {}, filt = { q: '', loc: '', ds: '', sort: 'age' };
+// ---------- الداتا: لقطة واحدة فيها كل حاجة ----------
+let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age' };
+const uid = u => String(u || '').split('@')[0].toUpperCase();
+function index(snap) {
+  const items = {}, pickers = {};
+  snap.items.forEach(i => (items[i.tote] = items[i.tote] || []).push(i));
+  snap.pickers.forEach(p => (pickers[p.tote] = pickers[p.tote] || []).push(p));
+  const byBase = {};
+  snap.totes.forEach(t => { byBase[String(t.tote_base || '').toUpperCase()] = t; byBase[String(t.tote).toUpperCase()] = t; });
+  const search = {};
+  snap.totes.forEach(t => search[t.tote] = [t.tote, t.orders, t.staging_location, t.ds_name, t.ds_code,
+    ...(items[t.tote] || []).map(i => i.barcode + ' ' + i.title)].join(' ').toUpperCase());
+  return { items, pickers, byBase, search };
+}
 async function loadList() {
-  if (!cache) cache = await api({ action: 'list' });
+  if (!cache) {
+    const j = await api({ action: 'all' });
+    cache = j.snap; idx = index(cache);
+  }
   const m = cache.meta || {};
   $('meta').textContent = m.pushed_at ? `آخر سحبة من Minutes: ${fmt(m.pushed_at)} · ${cache.totes.length} توت` : 'لسه مفيش داتا. دوس زرار الرفع في Minutes';
   return cache;
 }
 async function refresh(silent) {
-  cache = null; toteCache = {};
-  if (silent) { try { await loadList(); if (!location.hash.match(/tote=/)) renderList(); } catch (e) {} }
-  else route();
+  if (silent) {
+    try { const j = await api({ action: 'all' }); cache = j.snap; idx = index(cache); await loadList(); route(); } catch (e) {}
+  } else { cache = null; route(); }
 }
 
 function renderList() {
@@ -183,7 +198,7 @@ function renderList() {
   const dss = [...new Set(totes.map(t => t.ds_name || t.ds_code))].sort();
   const q = filt.q.trim().toUpperCase();
   const list = totes.filter(t =>
-    (!q || [t.tote, t.orders, t.staging_location, t.ds_name, t.ds_code].join(' ').toUpperCase().includes(q)) &&
+    (!q || idx.search[t.tote].includes(q)) &&
     (!filt.loc || t.staging_location === filt.loc) &&
     (!filt.ds || (t.ds_name || t.ds_code) === filt.ds));
   list.sort(filt.sort === 'loc' ? (a, b) => a.staging_location.localeCompare(b.staging_location, 'en', { numeric: true })
@@ -199,7 +214,7 @@ function renderList() {
       <div><span>متأخرة 24 ساعة+</span><b style="color:var(--r)">${late}</b></div>
     </div>
     <div class="bar">
-      <input id="fq" placeholder="دور برقم التوت أو الطلبية" value="${esc(filt.q)}">
+      <input id="fq" placeholder="دور برقم التوت أو الطلبية أو باركود/اسم صنف" value="${esc(filt.q)}">
       <select id="floc"><option value="">كل اللوكيشنات</option>${locs.map(l => `<option ${l === filt.loc ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <select id="fds"><option value="">كل الدارك ستورز</option>${dss.map(l => `<option ${l === filt.ds ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <select id="fsort"><option value="age">الأقدم الأول</option><option value="loc" ${filt.sort === 'loc' ? 'selected' : ''}>حسب اللوكيشن</option><option value="qty" ${filt.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option></select>
@@ -219,8 +234,9 @@ function renderList() {
 }
 
 // ---------- تفاصيل التوت ----------
-function who(info, raw) {
-  const id = (info && info.id) || String(raw || '').split('@')[0].toUpperCase();
+function who(raw) {
+  const id = uid(raw);
+  const info = (cache && cache.people && cache.people[id]) || null;
   if (!id) return '<span class="muted">—</span>';
   if (!info || !info.name) return `<b>${esc(id)}</b> <span class="muted">(مش في شيت الحضور)</span>`;
   return `<b>${esc(info.name)}</b><span class="chip">شيفت ${esc(info.shift || '?')}</span>
@@ -238,13 +254,16 @@ function cpoHtml(list) {
 }
 
 async function renderTote(id) {
-  $('view').innerHTML = `<button class="ghost back" onclick="location.hash=''">→ رجوع للقايمة</button><div class="spin">بجيب تفاصيل ${esc(id)} وتاريخ الأصناف من شيت الـ CPO…</div>`;
-  let j = toteCache[id];
-  if (!j) { j = await api({ action: 'tote', id }); toteCache[id] = j; }
-  if (!j.found) { $('view').innerHTML = `<button class="ghost back" onclick="location.hash=''">→ رجوع</button><p class="err">التوت ${esc(id)} مش في آخر سحبة.</p>`; return; }
+  const t0 = idx && (idx.byBase[String(id).toUpperCase()] || idx.byBase[String(id).toUpperCase().replace(/_V\d+$/, '')]);
+  if (!t0) { $('view').innerHTML = `<button class="ghost back" onclick="location.hash=''">→ رجوع</button><p class="err">التوت ${esc(id)} مش في آخر سحبة.</p>`; return; }
+  const j = {
+    tote: t0,
+    pickers: idx.pickers[t0.tote] || [],
+    items: (idx.items[t0.tote] || []).map(i => Object.assign({}, i, { cpo: (cache.cpo || {})[i.barcode] || [] })),
+  };
   const t = j.tote, st = dt(t.staged_at);
   const pickers = j.pickers.length
-    ? j.pickers.map(p => { const w = dt(p.job_created_at); return `<div class="person">${who(p.picker_info, p.picker)}<div class="when">${w ? `${w.day} ${w.date} · الساعة ${w.time}` : ''} <span class="muted">· ${esc(p.zone)} · ${esc(p.job_nr)}</span></div></div>`; }).join('')
+    ? j.pickers.map(p => { const w = dt(p.job_created_at); return `<div class="person">${who(p.picker)}<div class="when">${w ? `${w.day} ${w.date} · الساعة ${w.time}` : ''} <span class="muted">· ${esc(p.zone)} · ${esc(p.job_nr)}</span></div></div>`; }).join('')
     : '<p class="muted">ملقتش جوب بيك للتوت ده (غالباً الأصناف جاية من باتش/سورتيشن أو كروس دوك)</p>';
   const items = j.items.map(i => `
     <div class="item">
@@ -269,7 +288,7 @@ async function renderTote(id) {
       <div><span>الطلبية</span><b>${esc(t.orders)}</b></div>
     </div>
     <section><h3>الاستيدج</h3>
-      <div class="person">${who(t.staged_by_info, t.staged_by)}
+      <div class="person">${who(t.staged_by)}
         <div class="when">${st ? `اتعمله Stage يوم <b>${st.day} ${st.date}</b> الساعة <b>${st.time}</b>` : 'وقت الاستيدج مش متاح'}</div>
       </div>
     </section>
@@ -283,8 +302,9 @@ async function renderTote(id) {
 async function route() {
   const m = location.hash.match(/tote=([^&]+)/);
   try {
-    if (m) { await loadList().catch(() => {}); await renderTote(decodeURIComponent(m[1])); }
-    else { $('view').innerHTML = '<div class="spin">بحمّل التوتات…</div>'; await loadList(); renderList(); }
+    if (!cache) $('view').innerHTML = '<div class="spin">بحمّل التوتات…</div>';
+    await loadList();
+    if (m) renderTote(decodeURIComponent(m[1])); else renderList();
   } catch (e) { $('view').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 window.addEventListener('hashchange', route);

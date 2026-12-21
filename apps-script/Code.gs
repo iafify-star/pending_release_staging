@@ -1,11 +1,10 @@
 /**
- * Pending Release Staging - الباك إند
+ * Pending Release Staging - الباك إند (نسخة سريعة)
  *
- * - زرار Minutes (Tampermonkey) بيبعت هنا (doPost) كل توتات الاستيدج بمحتوياتها والبيكرز.
- * - الموقع بيقرا من هنا (doGet): التوتات، محتويات توت، الاسم والشيفت من شيت الحضور،
- *   وتاريخ الاكسس/الميسنج/الدامج لكل صنف من شيت [WH] Daily CPO EG.
- *
- * التسطيب: شوف README.md في الريبو.
+ * - زرار Minutes (Tampermonkey) بيبعت هنا (doPost) توتات Pending Release (AMB) بمحتوياتها والبيكرز.
+ *   وقت الرفع بنجهّز كل حاجة مرة واحدة: الأسماء والشيفتات من شيت الحضور،
+ *   وتاريخ الاكسس/الميسنج/الدامج من شيت [WH] Daily CPO EG (للباركودات الجديدة بس).
+ * - الموقع بيطلب (doGet action=all) لقطة واحدة فيها كل حاجة، ومحفوظة في الكاش علشان ترجع في ثانية.
  */
 
 const CFG = {
@@ -21,21 +20,18 @@ const TOTE_COLS = ['tote', 'tote_base', 'staging_location', 'ds_code', 'ds_name'
   'age_hours', 'has_contents'];
 const ITEM_COLS = ['tote', 'sku', 'title', 'barcode', 'qty', 'image_key'];
 const PICK_COLS = ['tote', 'picker', 'zone', 'job_nr', 'picking_type', 'picked_qty', 'job_created_at', 'job_closed_at'];
+const CPO_COLS = ['barcode', 'date', 'tote', 'src', 'ds', 'missing', 'damage', 'excess'];
 
 // ---------- مفتاح الدخول (اختياري) ----------
-// الـ Web app متاح لإيميلات noon بس، فده كفاية. لو عايز حماية زيادة، ضيف ACCESS_KEY في Script Properties.
 function key_() { return PropertiesService.getScriptProperties().getProperty('ACCESS_KEY') || ''; }
 function checkKey_(k) { const real = key_(); return !real || String(k || '') === real; }
 
 let CALLBACK_ = '';
-function json_(o) {
-  // JSONP: لما الموقع يبعت callback، نرجّع JavaScript علشان يشتغل مع صلاحية "Anyone within noon"
-  if (CALLBACK_) {
-    return ContentService.createTextOutput(CALLBACK_ + '(' + JSON.stringify(o) + ');')
-      .setMimeType(ContentService.MimeType.JAVASCRIPT);
-  }
-  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+function out_(text) {
+  if (CALLBACK_) return ContentService.createTextOutput(CALLBACK_ + '(' + text + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);
+  return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
 }
+const json_ = o => out_(JSON.stringify(o));
 
 // ---------- الكتابة (من زرار Minutes) ----------
 function doPost(e) {
@@ -44,29 +40,29 @@ function doPost(e) {
   if (!checkKey_(body.key)) return json_({ ok: false, error: 'wrong key' });
 
   const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  if (!lock.tryLock(5000)) return json_({ ok: false, error: 'فيه رفعة شغالة دلوقتي' });
   try {
     const ss = SpreadsheetApp.openById(CFG.DATA_ID);
-    writeTab_(ss, 'Totes', TOTE_COLS, body.totes || []);
-    writeTab_(ss, 'Items', ITEM_COLS, body.items || []);
-    writeTab_(ss, 'Pickers', PICK_COLS, body.pickers || []);
-    const meta = [['pushed_at', body.pushedAt || new Date().toISOString()],
-                  ['pushed_by', body.pushedBy || ''],
-                  ['totes', (body.totes || []).length],
-                  ['items', (body.items || []).length]];
-    writeTab_(ss, 'Meta', ['key', 'value'], meta.map(r => ({ key: r[0], value: r[1] })));
-    CacheService.getScriptCache().remove('data');
+    const totes = body.totes || [], items = body.items || [], pickers = body.pickers || [];
+    const meta = { pushed_at: body.pushedAt || new Date().toISOString(), pushed_by: body.pushedBy || '', totes: totes.length, items: items.length };
+
+    writeTab_(ss, 'Totes', TOTE_COLS, totes);
+    writeTab_(ss, 'Items', ITEM_COLS, items);
+    writeTab_(ss, 'Pickers', PICK_COLS, pickers);
+    writeTab_(ss, 'Meta', ['key', 'value'], Object.keys(meta).map(k => ({ key: k, value: meta[k] })));
+
+    const cpo = cpoFor_(ss, [...new Set(items.map(i => String(i.barcode || '')).filter(Boolean))]);
+    putSnapshot_(buildSnapshot_(meta, totes, items, pickers, cpo));
+    return json_({ ok: true, totes: totes.length, items: items.length });
   } finally { lock.releaseLock(); }
-  return json_({ ok: true, totes: (body.totes || []).length, items: (body.items || []).length });
 }
 
 function writeTab_(ss, name, cols, rows) {
   const sh = ss.getSheetByName(name) || ss.insertSheet(name);
   sh.clearContents();
-  const values = [cols].concat(rows.map(r => cols.map(c => r[c] == null ? '' : r[c])));
+  const values = [cols].concat(rows.map(r => cols.map(c => r[c] == null ? '' : String(r[c]))));
   sh.getRange(1, 1, values.length, cols.length).setNumberFormat('@').setValues(values);
 }
-
 function readTab_(ss, name) {
   const sh = ss.getSheetByName(name);
   if (!sh || sh.getLastRow() < 2) return [];
@@ -75,50 +71,71 @@ function readTab_(ss, name) {
   return v.slice(1).map(r => Object.fromEntries(h.map((c, i) => [c, r[i]])));
 }
 
+// ---------- اللقطة (كل حاجة الموقع محتاجها) ----------
+const uid_ = u => String(u || '').split('@')[0].toUpperCase();
+
+function buildSnapshot_(meta, totes, items, pickers, cpo) {
+  const att = attendance_();
+  const people = {};
+  const addP = u => { const id = uid_(u); if (id && !(id in people)) people[id] = att[id] || null; };
+  totes.forEach(t => addP(t.staged_by));
+  pickers.forEach(p => addP(p.picker));
+  return { meta: meta, totes: totes, items: items, pickers: pickers, cpo: cpo, people: people };
+}
+
+function putSnapshot_(snap) {
+  const blob = Utilities.gzip(Utilities.newBlob(JSON.stringify(snap), 'application/json'));
+  const b64 = Utilities.base64Encode(blob.getBytes());
+  const size = 90000, parts = {};
+  const n = Math.ceil(b64.length / size);
+  for (let i = 0; i < n; i++) parts['snap_' + i] = b64.slice(i * size, (i + 1) * size);
+  parts['snap_n'] = String(n);
+  CacheService.getScriptCache().putAll(parts, 21600);
+}
+function getSnapshotText_() {
+  const c = CacheService.getScriptCache();
+  const n = Number(c.get('snap_n') || 0);
+  if (!n) return null;
+  const keys = Array.from({ length: n }, (_, i) => 'snap_' + i);
+  const got = c.getAll(keys);
+  if (keys.some(k => !got[k])) return null;
+  const bytes = Utilities.base64Decode(keys.map(k => got[k]).join(''));
+  return Utilities.ungzip(Utilities.newBlob(bytes, 'application/x-gzip')).getDataAsString();
+}
+function rebuildSnapshot_() {
+  const ss = SpreadsheetApp.openById(CFG.DATA_ID);
+  const meta = {}; readTab_(ss, 'Meta').forEach(r => meta[r.key] = r.value);
+  const items = readTab_(ss, 'Items');
+  const want = new Set(items.map(i => i.barcode));
+  const cpo = {};
+  readTab_(ss, 'CPO').forEach(r => {
+    if (!want.has(r.barcode)) return;
+    (cpo[r.barcode] = cpo[r.barcode] || []).push({ date: r.date, tote: r.tote, src: r.src, ds: r.ds,
+      missing: Number(r.missing) || 0, damage: Number(r.damage) || 0, excess: Number(r.excess) || 0 });
+  });
+  const snap = buildSnapshot_(meta, readTab_(ss, 'Totes'), items, readTab_(ss, 'Pickers'), cpo);
+  putSnapshot_(snap);
+  return JSON.stringify(snap);
+}
+
 // ---------- القراية (من الموقع) ----------
 function doGet(e) {
   const p = (e && e.parameter) || {};
   CALLBACK_ = /^[A-Za-z_$][\w$]{0,40}$/.test(p.callback || '') ? p.callback : '';
   if (!checkKey_(p.key)) return json_({ ok: false, error: 'wrong key' });
   try {
-    if (p.action === 'list') return json_({ ok: true, meta: meta_(), totes: readTab_(SpreadsheetApp.openById(CFG.DATA_ID), 'Totes') });
-    if (p.action === 'tote') return json_(Object.assign({ ok: true }, tote_(p.id)));
-    if (p.action === 'barcode') return json_({ ok: true, barcode: p.id, cpo: cpo_([String(p.id || '').trim()])[String(p.id || '').trim()] || [] });
-    return json_({ ok: true, meta: meta_() });
+    if (p.action === 'all') {
+      const text = getSnapshotText_() || rebuildSnapshot_();
+      return out_('{"ok":true,"snap":' + text + '}');
+    }
+    if (p.action === 'barcode') {
+      const b = String(p.id || '').trim();
+      return json_({ ok: true, barcode: b, cpo: cpoFor_(SpreadsheetApp.openById(CFG.DATA_ID), [b])[b] || [] });
+    }
+    return json_({ ok: true });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   }
-}
-
-function data_() {
-  const ss = SpreadsheetApp.openById(CFG.DATA_ID);
-  return { totes: readTab_(ss, 'Totes'), items: readTab_(ss, 'Items'), pickers: readTab_(ss, 'Pickers') };
-}
-function meta_() {
-  const m = {};
-  readTab_(SpreadsheetApp.openById(CFG.DATA_ID), 'Meta').forEach(r => m[r.key] = r.value);
-  return m;
-}
-
-const base_ = t => String(t || '').trim().toUpperCase().replace(/_V\d+$/, '');
-const uid_ = u => String(u || '').split('@')[0].toUpperCase();
-
-function tote_(id) {
-  const b = base_(id);
-  const d = data_();
-  const tote = d.totes.find(t => t.tote_base === b || String(t.tote).toUpperCase() === String(id).toUpperCase());
-  if (!tote) return { found: false, meta: meta_() };
-  const items = d.items.filter(i => i.tote === tote.tote);
-  const pickers = d.pickers.filter(p => p.tote === tote.tote);
-  const att = attendance_();
-  const who = u => Object.assign({ id: uid_(u) }, att[uid_(u)] || {});
-  const cpo = cpo_(items.map(i => i.barcode).filter(Boolean));
-  return {
-    found: true, meta: meta_(),
-    tote: Object.assign({}, tote, { staged_by_info: who(tote.staged_by) }),
-    items: items.map(i => Object.assign({}, i, { cpo: cpo[i.barcode] || [] })),
-    pickers: pickers.map(p => Object.assign({}, p, { picker_info: who(p.picker) })),
-  };
 }
 
 // ---------- شيت الحضور ----------
@@ -131,42 +148,70 @@ function attendance_() {
   const out = {};
   v.forEach(r => {
     const id = String(r[0]).trim().toUpperCase();
-    if (id) out[id] = { name: r[1], job: r[6], supplier: r[7], team: r[9], shift: r[10] };
+    if (id) out[id] = { name: r[1], supplier: r[7], team: r[9], shift: r[10] };
   });
   cache.put('att', JSON.stringify(out), 3600);
   return out;
 }
 
 // ---------- شيت الـ CPO ----------
-function cpo_(barcodes) {
-  const out = {};
-  const want = new Set(barcodes.filter(Boolean));
-  if (!want.size) return out;
-  const sh = SpreadsheetApp.openById(CFG.CPO_ID).getSheetByName(CFG.CPO_TAB);
-  const last = sh.getLastRow();
-  const col = sh.getRange(2, 8, last - 1, 1).getDisplayValues(); // H = pbarcode_canonical
-  const hits = [];
-  for (let i = 0; i < col.length; i++) if (want.has(col[i][0])) hits.push(i + 2);
-  let rows;
-  if (hits.length > 80) {
-    const all = sh.getRange(2, 1, last - 1, 14).getDisplayValues();
-    rows = hits.map(r => all[r - 2]);
-  } else {
-    rows = hits.map(r => sh.getRange(r, 1, 1, 14).getDisplayValues()[0]);
+// النتايج بتتحفظ في تاب CPO. بندور في الشيت الكبير على الباركودات الجديدة بس،
+// ولو شيت الـ CPO اتحدّث (عدد صفوفه اتغير) بنبدأ من الأول.
+function cpoFor_(ss, barcodes) {
+  const props = PropertiesService.getScriptProperties();
+  const src = SpreadsheetApp.openById(CFG.CPO_ID).getSheetByName(CFG.CPO_TAB);
+  const last = src.getLastRow();
+  const cpoTab = ss.getSheetByName('CPO') || ss.insertSheet('CPO');
+  const chkTab = ss.getSheetByName('CPO_checked') || ss.insertSheet('CPO_checked');
+
+  if (String(last) !== props.getProperty('cpo_last_row') || cpoTab.getLastRow() < 1) {
+    cpoTab.clearContents(); chkTab.clearContents();
+    cpoTab.getRange(1, 1, 1, CPO_COLS.length).setValues([CPO_COLS]);
+    chkTab.getRange(1, 1).setValue('barcode');
+    props.setProperty('cpo_last_row', String(last));
   }
-  rows.forEach(v => {
-    (out[v[7]] = out[v[7]] || []).push({
-      date: v[2], tote: v[1], src: v[4], ds: v[5],
-      missing: Number(v[11]) || 0, damage: Number(v[12]) || 0, excess: Number(v[13]) || 0,
+  const checked = new Set(chkTab.getLastRow() > 1 ? chkTab.getRange(2, 1, chkTab.getLastRow() - 1, 1).getDisplayValues().map(r => r[0]) : []);
+  const fresh = barcodes.filter(b => b && !checked.has(b));
+
+  if (fresh.length && last > 1) {
+    const want = new Set(fresh);
+    const col = src.getRange(2, 8, last - 1, 1).getDisplayValues(); // H = pbarcode_canonical
+    const hits = [];
+    for (let i = 0; i < col.length; i++) if (want.has(col[i][0])) hits.push(i);
+    let rows = [];
+    if (hits.length > 60) {
+      const lo = hits[0], hi = hits[hits.length - 1];
+      const block = src.getRange(2 + lo, 1, hi - lo + 1, 14).getDisplayValues();
+      rows = hits.map(i => block[i - lo]);
+    } else {
+      rows = hits.map(i => src.getRange(2 + i, 1, 1, 14).getDisplayValues()[0]);
+    }
+    const add = rows.map(v => [v[7], v[2], v[1], v[4], v[5], Number(v[11]) || 0, Number(v[12]) || 0, Number(v[13]) || 0].map(String));
+    if (add.length) cpoTab.getRange(cpoTab.getLastRow() + 1, 1, add.length, CPO_COLS.length).setNumberFormat('@').setValues(add);
+    chkTab.getRange(chkTab.getLastRow() + 1, 1, fresh.length, 1).setNumberFormat('@').setValues(fresh.map(b => [b]));
+  }
+
+  const want = new Set(barcodes);
+  const out = {};
+  readTab_(ss, 'CPO').forEach(r => {
+    if (!want.has(r.barcode)) return;
+    (out[r.barcode] = out[r.barcode] || []).push({
+      date: r.date, tote: r.tote, src: r.src, ds: r.ds,
+      missing: Number(r.missing) || 0, damage: Number(r.damage) || 0, excess: Number(r.excess) || 0,
     });
   });
   return out;
 }
 
-// شغّلها مرة واحدة من المحرر علشان توافق على الصلاحيات وتتأكد إن الشيتات بتفتح
+// شغّلها من المحرر لو عايز تبني اللقطة من الشيت من غير رفع جديد
+function rebuildNow() {
+  const ss = SpreadsheetApp.openById(CFG.DATA_ID);
+  cpoFor_(ss, [...new Set(readTab_(ss, 'Items').map(i => i.barcode).filter(Boolean))]);
+  Logger.log(rebuildSnapshot_().length + ' chars');
+}
+
 function testAccess() {
   Logger.log('DATA: ' + SpreadsheetApp.openById(CFG.DATA_ID).getName());
   Logger.log('Attendance rows: ' + Object.keys(attendance_()).length);
-  Logger.log('CPO powdered sugar: ' + JSON.stringify(cpo_(['6224007367513'])));
-  Logger.log('ACCESS_KEY: ' + (key_() ? 'set' : 'not set (noon login only)'));
+  Logger.log('CPO powdered sugar: ' + JSON.stringify(cpoFor_(SpreadsheetApp.openById(CFG.DATA_ID), ['6224007367513'])));
 }

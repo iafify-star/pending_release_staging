@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Minutes - ارفع توتات الاستيدج للموقع
 // @namespace    noon-minutes-pending-release-staging
-// @version      1.2
+// @version      1.3
 // @description  زرار في Minutes بيسحب توتات Pending Release Staging (الـ AMB بس) من DC Universe، ويجيب محتوياتها والصور والبيكرز من Minutes، ويرفعها للموقع
 // @match        https://minutes-central-warehouse.noon.team/*
 // @grant        GM_xmlhttpRequest
@@ -32,6 +32,7 @@
   const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
   const base = t => String(t || '').trim().toUpperCase().replace(/_V\d+$/, '');
 
+  const JOBS_CACHE = {};
   async function pool(list, n, fn) {
     const out = []; let i = 0;
     await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) { const k = i++; out[k] = await fn(list[k], k); } }));
@@ -47,15 +48,15 @@
   // توتات Pending Release Staging من DC Universe (كله، وبعدين نفلتر الـ AMB)
   async function pendingRelease(say) {
     const rows = [];
-    for (const wh of REPORT_WAREHOUSES) {
+    await Promise.all(REPORT_WAREHOUSES.map(async wh => {
       for (let page = 1; page < 100; page++) {
-        const j = await gmJson(REPORT_API + '?' + new URLSearchParams({ source_warehouse: wh, limit: 1000, page }));
+        const j = await gmJson(REPORT_API + '?' + new URLSearchParams({ source_warehouse: wh, limit: 2000, page }));
         const r = (j.data && j.data.rows) || [];
         rows.push(...r);
-        say(`ريبورت Pending Release: ${wh} · ${rows.length} سطر`);
-        if (r.length < 1000) break;
+        say(`ريبورت Pending Release: ${rows.length} سطر`);
+        if (r.length < 2000) break;
       }
-    }
+    }));
     const byTote = {};
     rows.filter(r => LOCATION_FILTER.test(r.staging_location || '')).forEach(r => {
       const t = byTote[r.containerBarcode] || (byTote[r.containerBarcode] = {
@@ -84,7 +85,7 @@
 
     const contents = {};
     let done = 0;
-    await pool(locs, 6, async l => {
+    await pool(locs, 16, async l => {
       for (let off = 0; ; off += 200) {
         const j = await post('staging-location-view', { stagingLocation: l.loc, darkstore: l.ds, numberOfRows: 200, offset: off }).catch(() => ({ data: [] }));
         const rows = j.data || [];
@@ -120,11 +121,17 @@
     const dayList = [...days].sort();
     const jobs = [];
     let dd = 0;
-    await pool(dayList, 3, async d => {
-      const j = await post('picking-jobs-view', { dataDateFrom: d, dataDateTo: d, warehouses: WAREHOUSES, numberOfRows: 10000, offset: 0 }).catch(() => ({ data: [] }));
-      jobs.push(...(j.data || []));
+    const todayStr = ymd(today), yday = ymd(addDays(today, -1));
+    await Promise.all(dayList.map(async d => {
+      let list = JOBS_CACHE[d];
+      if (!list) {
+        const j = await post('picking-jobs-view', { dataDateFrom: d, dataDateTo: d, warehouses: WAREHOUSES, numberOfRows: 10000, offset: 0 }).catch(() => ({ data: [] }));
+        list = j.data || [];
+        if (d !== todayStr && d !== yday) JOBS_CACHE[d] = list; // الأيام القديمة مش بتتغير
+      }
+      jobs.push(...list);
       say(`جوبات البيك: ${++dd}/${dayList.length} أيام`);
-    });
+    }));
     const byTote = {};
     jobs.forEach(j => (j.totes || []).forEach(x => { const b = base(x.tote_code); (byTote[b] = byTote[b] || []).push(j); }));
     const pickers = [];
