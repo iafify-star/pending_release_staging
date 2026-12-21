@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>دور على توت - Pending Release Staging</title>
+<style>
+  :root{--b:#1F4E78;--y:#FEEE00;--g:#f4f5f7;--m:#6b7280}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--g);color:#1f2937}
+  header{background:var(--y);padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+  header h1{margin:0;font-size:18px}
+  header small{color:#333}
+  main{max-width:900px;margin:0 auto;padding:16px}
+  form{display:flex;gap:8px}
+  input{flex:1;padding:12px;border:1px solid #d1d5db;border-radius:10px;font-size:17px;direction:ltr}
+  button{padding:12px 16px;border:0;border-radius:10px;background:var(--b);color:#fff;font-weight:600;cursor:pointer;font-size:15px}
+  button.ghost{background:transparent;color:#111;padding:6px 10px;font-size:13px;border:1px solid #11111133}
+  .muted{color:var(--m);font-size:13px}
+  .err{color:#b91c1c;margin-top:12px}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+  .grid>div{background:#fff;border-radius:10px;padding:10px}
+  .grid span{display:block;font-size:12px;color:var(--m)}
+  .grid b{word-break:break-all}
+  section{background:#fff;border-radius:12px;padding:12px;margin-top:12px}
+  section h3{margin:0 0 8px;font-size:15px}
+  .person{padding:6px 0;border-bottom:1px solid #f0f0f0}
+  .person:last-child{border:0}
+  .chip{background:#e8f0fe;color:#1a56b8;border-radius:10px;padding:1px 8px;font-size:12px;margin-inline-start:4px}
+  .item{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid #f0f0f0}
+  .item:last-child{border:0}
+  .img{width:90px;height:90px;flex:none;background:#fafafa;border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .img img{max-width:100%;max-height:100%}
+  .info{flex:1;min-width:0}
+  .title{font-weight:600}
+  .qty{font-size:18px;color:var(--b)}
+  .ok{color:#15803d}.ex{color:#b45309;font-weight:600}
+  .tag{border-radius:8px;padding:1px 6px;font-size:12px}
+  .t-ex{background:#fef3c7;color:#92400e}.t-mi{background:#fee2e2;color:#991b1b}.t-da{background:#e5e7eb;color:#374151}
+  table{border-collapse:collapse;font-size:12px;margin-top:4px}
+  td,th{border:1px solid #eee;padding:3px 6px;text-align:right}
+  details summary{cursor:pointer;font-size:13px;color:var(--b)}
+  #settings{display:none}
+  #settings label{display:block;margin:8px 0 4px;font-size:13px}
+  @media(max-width:640px){.grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>دور على توت</h1><small id="meta">…</small></div>
+  <button class="ghost" id="gear">⚙️ الإعدادات</button>
+</header>
+<main>
+  <section id="settings">
+    <h3>الإعدادات</h3>
+    <label>لينك الـ Apps Script (آخره /exec)</label>
+    <input id="s-url" placeholder="https://script.google.com/macros/s/.../exec">
+    <label>المفتاح (ACCESS_KEY)</label>
+    <input id="s-key" type="password">
+    <p><button id="s-save">حفظ</button></p>
+  </section>
+
+  <form id="f">
+    <input id="q" placeholder="رقم التوت أو باركود الصنف" autocomplete="off" autofocus>
+    <button>دور</button>
+  </form>
+  <div id="out"></div>
+</main>
+
+<script>
+const IMG = 'https://z.nooncdn.com/tr:n-t_240/';
+const $ = id => document.getElementById(id);
+const store = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const tm = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
+
+function cfg() { return { url: store.get('prs_url'), key: store.get('prs_key') }; }
+function showSettings(v) { $('settings').style.display = v ? 'block' : 'none'; }
+$('gear').onclick = () => { const c = cfg(); $('s-url').value = c.url; $('s-key').value = c.key; showSettings($('settings').style.display !== 'block'); };
+$('s-save').onclick = () => { store.set('prs_url', $('s-url').value.trim()); store.set('prs_key', $('s-key').value.trim()); showSettings(false); loadMeta(); };
+
+async function api(params) {
+  const c = cfg();
+  if (!c.url || !c.key) { showSettings(true); throw new Error('حط لينك الـ Apps Script والمفتاح في الإعدادات'); }
+  const u = c.url + '?' + new URLSearchParams(Object.assign({ key: c.key }, params));
+  const r = await fetch(u);
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error === 'wrong key' ? 'المفتاح غلط' : (j.error || 'حصل خطأ'));
+  return j;
+}
+
+async function loadMeta() {
+  try {
+    const j = await api({ action: 'meta' });
+    const m = j.meta || {};
+    $('meta').textContent = m.pushed_at ? `آخر تحديث: ${tm(new Date(m.pushed_at).toLocaleString('sv-SE'))} · ${m.totes} توت` : 'لسه مفيش داتا. دوس زرار الرفع في Minutes';
+  } catch (e) { $('meta').textContent = e.message; }
+}
+
+function who(info, raw) {
+  const id = (info && info.id) || String(raw || '').split('@')[0].toUpperCase();
+  if (!id) return '<span class="muted">—</span>';
+  if (!info || !info.name) return `<b>${esc(id)}</b> <span class="muted">(مش في شيت الحضور)</span>`;
+  return `<b>${esc(info.name)}</b><span class="chip">${esc(info.shift || '?')}</span> <span class="muted">${esc(id)} · ${esc(info.team || '')} · ${esc(info.supplier || '')}</span>`;
+}
+
+function cpoHtml(list) {
+  if (!list || !list.length) return '<div class="ok">مظهرش اكسس ولا ميسنج ولا دامج قبل كده</div>';
+  const ex = list.filter(r => r.excess > 0);
+  const head = ex.length ? `<div class="ex">ظهر اكسس ${ex.length} مرة: ${ex.map(r => esc(r.date)).join('، ')}</div>` : '<div class="ok">مظهرش اكسس قبل كده</div>';
+  const rows = list.map(r => {
+    const k = r.excess ? ['اكسس', r.excess, 't-ex'] : r.missing ? ['ميسنج', r.missing, 't-mi'] : ['دامج', r.damage, 't-da'];
+    return `<tr><td>${esc(r.date)}</td><td><span class="tag ${k[2]}">${k[0]} ${k[1]}</span></td><td>${esc(r.tote)}</td><td>${esc(r.ds)}</td><td>${esc(r.src)}</td></tr>`;
+  }).join('');
+  return head + `<details><summary>كل المرات (${list.length})</summary><table><tr><th>التاريخ</th><th>النوع</th><th>التوت</th><th>الدارك ستور</th><th>المصدر</th></tr>${rows}</table></details>`;
+}
+
+async function search(q) {
+  q = q.trim(); if (!q) return;
+  const out = $('out');
+  out.innerHTML = '<p class="muted">بدور…</p>';
+  try {
+    if (/^\d{8,14}$/.test(q)) {
+      const j = await api({ action: 'barcode', id: q });
+      out.innerHTML = `<section><h3>الباركود ${esc(q)}</h3>${cpoHtml(j.cpo)}</section>`;
+      return;
+    }
+    const j = await api({ action: 'tote', id: q });
+    if (!j.found) { out.innerHTML = `<p class="err">التوت ${esc(q)} مش في آخر رفعة. لو لسه داخل الاستيدج، دوس زرار الرفع في Minutes وجرب تاني.</p>`; return; }
+    const t = j.tote;
+    const pickers = j.pickers.length
+      ? j.pickers.map(p => `<div class="person">${who(p.picker_info, p.picker)}<div class="muted">${esc(p.zone)} · ${esc(p.job_nr)} · ${tm(p.job_created_at)}</div></div>`).join('')
+      : '<p class="muted">ملقتش جوب بيك للتوت ده (غالباً الأصناف جاية من باتش/سورتيشن أو كروس دوك)</p>';
+    const items = j.items.map(i => `
+      <div class="item">
+        <div class="img">${i.image_key ? `<img loading="lazy" src="${IMG + esc(i.image_key)}.jpg" alt="">` : ''}</div>
+        <div class="info">
+          <div class="title">${esc(i.title)}</div>
+          <div>الكمية: <b class="qty">${esc(i.qty)}</b> · الباركود: <b>${esc(i.barcode)}</b></div>
+          <div class="muted">${esc(i.sku)}</div>
+          <div style="margin-top:6px">${cpoHtml(i.cpo)}</div>
+        </div>
+      </div>`).join('');
+    out.innerHTML = `
+      <div class="grid">
+        <div><span>التوت</span><b>${esc(t.tote)}</b></div>
+        <div><span>لوكيشن الاستيدج</span><b>${esc(t.staging_location)}</b></div>
+        <div><span>الدارك ستور</span><b>${esc(t.ds_code)}</b></div>
+        <div><span>المصدر</span><b>${esc(t.source_wh)}</b></div>
+        <div><span>الأصناف / القطع</span><b>${esc(t.sku_count)} / ${esc(t.qty)}</b></div>
+        <div><span>معاد الشحن</span><b>${tm(t.shipment_cutoff)}</b></div>
+        <div><span>اتعمله Stage</span><b>${tm(t.staged_at)}</b></div>
+        <div><span>ساعات التأخير</span><b>${esc(t.age_hours)}</b></div>
+      </div>
+      <section><h3>اللي عمل Stage</h3><div class="person">${who(t.staged_by_info, t.staged_by)}</div></section>
+      <section><h3>البيكرز</h3>${pickers}</section>
+      <section><h3>اللي جوه التوت (${j.items.length})</h3>${items || '<p class="muted">التوت فاضي</p>'}</section>`;
+  } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+
+$('f').onsubmit = e => { e.preventDefault(); search($('q').value); };
+const qp = new URLSearchParams(location.search).get('tote');
+if (qp) { $('q').value = qp; search(qp); }
+loadMeta();
+</script>
+</body>
+</html>
