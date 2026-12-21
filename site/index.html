@@ -101,7 +101,10 @@ const pad = n => String(n).padStart(2, '0');
 const DAYS = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
 function dt(s) {
   if (!s) return null;
-  const d = new Date(String(s).replace(' ', 'T'));
+  // Minutes و DC Universe بيرجعوا الوقت UTC من غير توقيت، فلو مفيش توقيت نعتبره UTC
+  let v = String(s).trim().replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) v += 'Z';
+  const d = new Date(v);
   if (isNaN(d)) return { day: '', date: String(s), time: '' };
   let h = d.getHours(); const ap = h < 12 ? 'ص' : 'م'; h = h % 12 || 12;
   return { day: DAYS[d.getDay()], date: `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`, time: `${h}:${pad(d.getMinutes())} ${ap}` };
