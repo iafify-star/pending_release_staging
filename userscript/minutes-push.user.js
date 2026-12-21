@@ -16,7 +16,7 @@
   // ===== الإعدادات =====
   const APPS_SCRIPT_URL = ''; // لينك الـ Web app (آخره /exec)
   const ACCESS_KEY = '';      // نفس المفتاح اللي حطيته في Script Properties
-  const SITE_URL = '';        // لينك الموقع على Cloudflare (اختياري، علشان زرار "افتح الموقع")
+  const SITE_URL = 'https://pending-release-staging.iafify.workers.dev';      // لينك الموقع على Cloudflare (اختياري، علشان زرار "افتح الموقع")
   const WAREHOUSES = ['CAIID01', 'CAIID02'];
   const LOOKBACK_DAYS = 7;
   const API = '/_svc/mx-instant-api-cwm/web-tool/';
