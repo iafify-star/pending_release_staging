@@ -55,7 +55,7 @@
     <h3>الإعدادات</h3>
     <label>لينك الـ Apps Script (آخره /exec)</label>
     <input id="s-url" placeholder="https://script.google.com/macros/s/.../exec">
-    <label>المفتاح (ACCESS_KEY)</label>
+    <label>المفتاح (اختياري)</label>
     <input id="s-key" type="password">
     <p><button id="s-save">حفظ</button></p>
   </section>
@@ -77,7 +77,8 @@ const store = {
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const tm = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
 
-function cfg() { return { url: store.get('prs_url'), key: store.get('prs_key') }; }
+const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbxKevjP1BO8nDjs64kW7t--98bJ-w2l-62SVq_CaexYtozimXPWwDK05v4i6sA4vTlMZQ/exec';
+function cfg() { return { url: store.get('prs_url') || DEFAULT_URL, key: store.get('prs_key') }; }
 function showSettings(v) { $('settings').style.display = v ? 'block' : 'none'; }
 $('gear').onclick = () => { const c = cfg(); $('s-url').value = c.url; $('s-key').value = c.key; showSettings($('settings').style.display !== 'block'); };
 $('s-save').onclick = () => { store.set('prs_url', $('s-url').value.trim()); store.set('prs_key', $('s-key').value.trim()); showSettings(false); loadMeta(); };
@@ -85,7 +86,7 @@ $('s-save').onclick = () => { store.set('prs_url', $('s-url').value.trim()); sto
 let jpN = 0;
 function api(params) {
   const c = cfg();
-  if (!c.url || !c.key) { showSettings(true); return Promise.reject(new Error('حط لينك الـ Apps Script والمفتاح في الإعدادات')); }
+  if (!c.url) { showSettings(true); return Promise.reject(new Error('حط لينك الـ Apps Script في الإعدادات')); }
   // JSONP: بيشتغل حتى لو الـ Apps Script متاح لـ noon بس (بيستخدم لوجين المتصفح)
   return new Promise((resolve, reject) => {
     const cb = '__prs' + (++jpN) + Date.now();

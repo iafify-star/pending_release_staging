@@ -14,8 +14,8 @@
   'use strict';
 
   // ===== الإعدادات =====
-  const APPS_SCRIPT_URL = ''; // لينك الـ Web app (آخره /exec)
-  const ACCESS_KEY = '';      // نفس المفتاح اللي حطيته في Script Properties
+  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxKevjP1BO8nDjs64kW7t--98bJ-w2l-62SVq_CaexYtozimXPWwDK05v4i6sA4vTlMZQ/exec'; // لينك الـ Web app (آخره /exec)
+  const ACCESS_KEY = '';      // اختياري: لو حطيت ACCESS_KEY في Script Properties
   const SITE_URL = 'https://pending-release-staging.iafify.workers.dev';      // لينك الموقع على Cloudflare (اختياري، علشان زرار "افتح الموقع")
   const WAREHOUSES = ['CAIID01', 'CAIID02'];
   const LOOKBACK_DAYS = 7;
@@ -125,7 +125,7 @@
   const say = t => { msg.style.display = 'block'; msg.textContent = t; };
 
   btn.onclick = async () => {
-    if (!APPS_SCRIPT_URL || !ACCESS_KEY) { say('حط APPS_SCRIPT_URL و ACCESS_KEY في أول السكريبت'); return; }
+    if (!APPS_SCRIPT_URL) { say('حط APPS_SCRIPT_URL في أول السكريبت'); return; }
     btn.disabled = true;
     try {
       const data = await collect(say);

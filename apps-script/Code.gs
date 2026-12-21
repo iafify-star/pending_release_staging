@@ -21,10 +21,10 @@ const TOTE_COLS = ['tote', 'tote_base', 'staging_location', 'ds_code', 'ds_name'
 const ITEM_COLS = ['tote', 'sku', 'title', 'barcode', 'qty', 'image_key'];
 const PICK_COLS = ['tote', 'picker', 'zone', 'job_nr', 'picking_type', 'picked_qty', 'job_created_at', 'job_closed_at'];
 
-// ---------- مفتاح الدخول ----------
-// اتعمل من Project Settings > Script Properties باسم ACCESS_KEY
+// ---------- مفتاح الدخول (اختياري) ----------
+// الـ Web app متاح لإيميلات noon بس، فده كفاية. لو عايز حماية زيادة، ضيف ACCESS_KEY في Script Properties.
 function key_() { return PropertiesService.getScriptProperties().getProperty('ACCESS_KEY') || ''; }
-function checkKey_(k) { const real = key_(); return real && String(k || '') === real; }
+function checkKey_(k) { const real = key_(); return !real || String(k || '') === real; }
 
 let CALLBACK_ = '';
 function json_(o) {
@@ -167,5 +167,5 @@ function testAccess() {
   Logger.log('DATA: ' + SpreadsheetApp.openById(CFG.DATA_ID).getName());
   Logger.log('Attendance rows: ' + Object.keys(attendance_()).length);
   Logger.log('CPO powdered sugar: ' + JSON.stringify(cpo_(['6224007367513'])));
-  Logger.log('ACCESS_KEY set: ' + (key_() ? 'yes' : 'NO - add it in Script Properties'));
+  Logger.log('ACCESS_KEY: ' + (key_() ? 'set' : 'not set (noon login only)'));
 }
