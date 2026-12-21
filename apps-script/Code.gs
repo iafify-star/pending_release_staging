@@ -80,7 +80,21 @@ function buildSnapshot_(meta, totes, items, pickers, cpo) {
   const addP = u => { const id = uid_(u); if (id && !(id in people)) people[id] = att[id] || null; };
   totes.forEach(t => addP(t.staged_by));
   pickers.forEach(p => addP(p.picker));
-  return { meta: meta, totes: totes, items: items, pickers: pickers, cpo: cpo, people: people };
+  return { meta: meta, totes: totes, items: items, pickers: pickers, cpo: compactCpo_(cpo), people: people };
+}
+
+// لكل باركود: كل تواريخ الاكسس + عدد كل نوع + آخر 10 مرات بالتفصيل
+// r = [التاريخ, النوع E/M/D, الكمية, التوت, الدارك ستور]
+function compactCpo_(cpo) {
+  const ts = d => { const m = String(d).match(/^(\d+)\/(\d+)\/(\d+)/); return m ? +m[3] * 10000 + +m[1] * 100 + +m[2] : 0; };
+  const out = {};
+  Object.keys(cpo).forEach(b => {
+    const list = cpo[b].slice().sort((a, c) => ts(c.date) - ts(a.date));
+    const n = { e: 0, m: 0, d: 0 }, x = [];
+    list.forEach(r => { if (r.excess) { n.e++; x.push(r.date + (r.excess > 1 ? ' (' + r.excess + ')' : '')); } else if (r.missing) n.m++; else n.d++; });
+    out[b] = { n: n, x: x, r: list.slice(0, 10).map(r => [r.date, r.excess ? 'E' : r.missing ? 'M' : 'D', r.excess || r.missing || r.damage, r.tote, r.ds]) };
+  });
+  return out;
 }
 
 function putSnapshot_(snap) {
@@ -130,7 +144,8 @@ function doGet(e) {
     }
     if (p.action === 'barcode') {
       const b = String(p.id || '').trim();
-      return json_({ ok: true, barcode: b, cpo: cpoFor_(SpreadsheetApp.openById(CFG.DATA_ID), [b])[b] || [] });
+      const c = compactCpo_(cpoFor_(SpreadsheetApp.openById(CFG.DATA_ID), [b]));
+      return json_({ ok: true, barcode: b, cpo: c[b] || null });
     }
     return json_({ ok: true });
   } catch (err) {

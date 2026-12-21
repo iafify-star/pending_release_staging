@@ -242,15 +242,15 @@ function who(raw) {
   return `<b>${esc(info.name)}</b><span class="chip">شيفت ${esc(info.shift || '?')}</span>
     <div class="muted">${esc(id)} · ${esc(info.team || '')} · ${esc(info.supplier || '')}</div>`;
 }
-function cpoHtml(list) {
-  if (!list || !list.length) return '<div class="ok">مظهرش اكسس ولا ميسنج ولا دامج قبل كده</div>';
-  const ex = list.filter(r => r.excess > 0);
-  const head = ex.length ? `<div class="ex">ظهر اكسس ${ex.length} مرة: ${ex.map(r => esc(r.date)).join('، ')}</div>` : '<div class="ok">مظهرش اكسس قبل كده</div>';
-  const rows = list.map(r => {
-    const k = r.excess ? ['اكسس', r.excess, 't-ex'] : r.missing ? ['ميسنج', r.missing, 't-mi'] : ['دامج', r.damage, 't-da'];
-    return `<tr><td>${esc(r.date)}</td><td><span class="tag ${k[2]}">${k[0]} ${k[1]}</span></td><td>${esc(r.tote)}</td><td>${esc(r.ds)}</td></tr>`;
-  }).join('');
-  return head + `<details><summary>كل المرات (${list.length})</summary><table><tr><th>التاريخ</th><th>النوع</th><th>التوت</th><th>الدارك ستور</th></tr>${rows}</table></details>`;
+function cpoHtml(c) {
+  if (!c || !(c.n.e + c.n.m + c.n.d)) return '<div class="ok">مظهرش اكسس ولا ميسنج ولا دامج قبل كده</div>';
+  const head = c.x.length ? `<div class="ex">ظهر اكسس ${c.x.length} مرة: ${c.x.map(esc).join('، ')}</div>` : '<div class="ok">مظهرش اكسس قبل كده</div>';
+  const other = [c.n.m ? `ميسنج ${c.n.m} مرة` : '', c.n.d ? `دامج ${c.n.d} مرة` : ''].filter(Boolean).join(' · ');
+  const K = { E: ['اكسس', 't-ex'], M: ['ميسنج', 't-mi'], D: ['دامج', 't-da'] };
+  const rows = c.r.map(r => `<tr><td>${esc(r[0])}</td><td><span class="tag ${K[r[1]][1]}">${K[r[1]][0]} ${esc(r[2])}</span></td><td>${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`).join('');
+  const total = c.n.e + c.n.m + c.n.d;
+  return head + (other ? `<div class="muted">${other}</div>` : '') +
+    `<details><summary>آخر ${c.r.length} مرات${total > c.r.length ? ` من ${total}` : ''}</summary><table><tr><th>التاريخ</th><th>النوع</th><th>التوت</th><th>الدارك ستور</th></tr>${rows}</table></details>`;
 }
 
 async function renderTote(id) {
@@ -259,7 +259,7 @@ async function renderTote(id) {
   const j = {
     tote: t0,
     pickers: idx.pickers[t0.tote] || [],
-    items: (idx.items[t0.tote] || []).map(i => Object.assign({}, i, { cpo: (cache.cpo || {})[i.barcode] || [] })),
+    items: (idx.items[t0.tote] || []).map(i => Object.assign({}, i, { cpo: (cache.cpo || {})[i.barcode] || null })),
   };
   const t = j.tote, st = dt(t.staged_at);
   const pickers = j.pickers.length
