@@ -26,7 +26,13 @@ const PICK_COLS = ['tote', 'picker', 'zone', 'job_nr', 'picking_type', 'picked_q
 function key_() { return PropertiesService.getScriptProperties().getProperty('ACCESS_KEY') || ''; }
 function checkKey_(k) { const real = key_(); return real && String(k || '') === real; }
 
+let CALLBACK_ = '';
 function json_(o) {
+  // JSONP: لما الموقع يبعت callback، نرجّع JavaScript علشان يشتغل مع صلاحية "Anyone within noon"
+  if (CALLBACK_) {
+    return ContentService.createTextOutput(CALLBACK_ + '(' + JSON.stringify(o) + ');')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -71,6 +77,7 @@ function readTab_(ss, name) {
 // ---------- القراية (من الموقع) ----------
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  CALLBACK_ = /^[A-Za-z_$][\w$]{0,40}$/.test(p.callback || '') ? p.callback : '';
   if (!checkKey_(p.key)) return json_({ ok: false, error: 'wrong key' });
   try {
     if (p.action === 'list') return json_({ ok: true, meta: meta_(), totes: data_().totes });

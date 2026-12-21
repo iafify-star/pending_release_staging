@@ -15,7 +15,7 @@
 1. **Apps Script:** افتح script.google.com > New project > الصق `apps-script/Code.gs`.
    - Project Settings > Script Properties > ضيف `ACCESS_KEY` بأي كلمة سر.
    - شغّل الفانكشن `testAccess` مرة ووافق على الصلاحيات.
-   - Deploy > New deployment > Web app > Execute as: **Me** > Who has access: **Anyone** > انسخ اللينك (آخره `/exec`).
+   - Deploy > New deployment > Web app > Execute as: **Me** > Who has access: **Anyone within noon** (أو Anyone) > انسخ اللينك (آخره `/exec`).
 2. **Tampermonkey:** Create a new script > الصق `userscript/minutes-push.user.js` > حط `APPS_SCRIPT_URL` و `ACCESS_KEY` (و`SITE_URL` لو عايز زرار يفتح الموقع).
 3. في Minutes دوس **⬆️ ارفع توتات الاستيدج**.
 4. افتح الموقع > ⚙️ الإعدادات > حط لينك الـ Apps Script والمفتاح > دور على التوت.
