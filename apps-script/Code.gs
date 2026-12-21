@@ -16,8 +16,9 @@ const CFG = {
   CPO_TAB: 'Missing',
 };
 
-const TOTE_COLS = ['tote', 'tote_base', 'staging_location', 'ds_code', 'ds_name', 'source_wh', 'sku_count', 'qty',
-  'shipment_cutoff', 'staged_at', 'staged_by', 'age_hours'];
+const TOTE_COLS = ['tote', 'tote_base', 'staging_location', 'ds_code', 'ds_name', 'source_wh', 'orders',
+  'target_shipped_at', 'request_creation_date', 'sku_count', 'qty', 'shipment_cutoff', 'staged_at', 'staged_by',
+  'age_hours', 'has_contents'];
 const ITEM_COLS = ['tote', 'sku', 'title', 'barcode', 'qty', 'image_key'];
 const PICK_COLS = ['tote', 'picker', 'zone', 'job_nr', 'picking_type', 'picked_qty', 'job_created_at', 'job_closed_at'];
 

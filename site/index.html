@@ -137,7 +137,7 @@ async function search(q) {
       return;
     }
     const j = await api({ action: 'tote', id: q });
-    if (!j.found) { out.innerHTML = `<p class="err">التوت ${esc(q)} مش في آخر رفعة. لو لسه داخل الاستيدج، دوس زرار الرفع في Minutes وجرب تاني.</p>`; return; }
+    if (!j.found) { out.innerHTML = `<p class="err">التوت ${esc(q)} مش في آخر رفعة من ريبورت Pending Release Staging (الـ AMB). دوس زرار الرفع في Minutes وجرب تاني.</p>`; return; }
     const t = j.tote;
     const pickers = j.pickers.length
       ? j.pickers.map(p => `<div class="person">${who(p.picker_info, p.picker)}<div class="muted">${esc(p.zone)} · ${esc(p.job_nr)} · ${tm(p.job_created_at)}</div></div>`).join('')
@@ -156,8 +156,10 @@ async function search(q) {
       <div class="grid">
         <div><span>التوت</span><b>${esc(t.tote)}</b></div>
         <div><span>لوكيشن الاستيدج</span><b>${esc(t.staging_location)}</b></div>
-        <div><span>الدارك ستور</span><b>${esc(t.ds_code)}</b></div>
+        <div><span>الدارك ستور</span><b>${esc(t.ds_name || '')} ${t.ds_code ? '(' + esc(t.ds_code) + ')' : ''}</b></div>
         <div><span>المصدر</span><b>${esc(t.source_wh)}</b></div>
+        <div><span>الطلبية</span><b>${esc(t.orders)}</b></div>
+        <div><span>تاريخ الطلب</span><b>${tm(t.request_creation_date)}</b></div>
         <div><span>الأصناف / القطع</span><b>${esc(t.sku_count)} / ${esc(t.qty)}</b></div>
         <div><span>معاد الشحن</span><b>${tm(t.shipment_cutoff)}</b></div>
         <div><span>اتعمله Stage</span><b>${tm(t.staged_at)}</b></div>
@@ -165,7 +167,7 @@ async function search(q) {
       </div>
       <section><h3>اللي عمل Stage</h3><div class="person">${who(t.staged_by_info, t.staged_by)}</div></section>
       <section><h3>البيكرز</h3>${pickers}</section>
-      <section><h3>اللي جوه التوت (${j.items.length})</h3>${items || '<p class="muted">التوت فاضي</p>'}</section>`;
+      <section><h3>اللي جوه التوت (${j.items.length})</h3>${items || (t.has_contents === 'no' ? '<p class="muted">التوت في ريبورت Pending Release بس Minutes مرجعش محتوياته (ممكن يكون اتحرك من اللوكيشن)</p>' : '<p class="muted">التوت فاضي</p>')}</section>`;
   } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 

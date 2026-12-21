@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         Minutes - ارفع توتات الاستيدج للموقع
 // @namespace    noon-minutes-pending-release-staging
-// @version      1.0
-// @description  زرار في Minutes بيلم كل توتات الاستيدج بمحتوياتها والصور والبيكرز ويرفعها لموقع Pending Release Staging
+// @version      1.1
+// @description  زرار في Minutes بيسحب توتات Pending Release Staging (الـ AMB بس) من DC Universe، ويجيب محتوياتها والصور والبيكرز من Minutes، ويرفعها للموقع
 // @match        https://minutes-central-warehouse.noon.team/*
 // @grant        GM_xmlhttpRequest
+// @connect      grocery-tools.noon.team
 // @connect      script.google.com
 // @connect      script.googleusercontent.com
 // @run-at       document-idle
@@ -18,6 +19,9 @@
   const ACCESS_KEY = '';      // اختياري: لو حطيت ACCESS_KEY في Script Properties
   const SITE_URL = 'https://pending-release-staging.iafify.workers.dev';      // لينك الموقع على Cloudflare (اختياري، علشان زرار "افتح الموقع")
   const WAREHOUSES = ['CAIID01', 'CAIID02'];
+  const REPORT_WAREHOUSES = ['CAIID01', 'CAIID02', 'CAIID03', 'CAIID04', 'CAIID05', 'CAIID06', 'CAIID07'];
+  const LOCATION_FILTER = /^EG-AMB/i; // الـ AMB بس
+  const REPORT_API = 'https://grocery-tools.noon.team/_svc/ipks-team/report/transfers/aging_reports/pending_release_staging';
   const LOOKBACK_DAYS = 7;
   const API = '/_svc/mx-instant-api-cwm/web-tool/';
 
@@ -34,36 +38,80 @@
     return out;
   }
 
+  const gmJson = url => new Promise((ok, no) => GM_xmlhttpRequest({
+    method: 'GET', url, timeout: 120000,
+    onload: r => { try { ok(JSON.parse(r.responseText)); } catch (e) { no(new Error('مقدرتش أقرا ريبورت DC Universe. افتح grocery-tools.noon.team واعمل لوجين')); } },
+    onerror: () => no(new Error('مقدرتش أوصل لـ DC Universe')), ontimeout: () => no(new Error('DC Universe اتأخر'))
+  }));
+
+  // توتات Pending Release Staging من DC Universe (كله، وبعدين نفلتر الـ AMB)
+  async function pendingRelease(say) {
+    const rows = [];
+    for (const wh of REPORT_WAREHOUSES) {
+      for (let page = 1; page < 100; page++) {
+        const j = await gmJson(REPORT_API + '?' + new URLSearchParams({ source_warehouse: wh, limit: 1000, page }));
+        const r = (j.data && j.data.rows) || [];
+        rows.push(...r);
+        say(`ريبورت Pending Release: ${wh} · ${rows.length} سطر`);
+        if (r.length < 1000) break;
+      }
+    }
+    const byTote = {};
+    rows.filter(r => LOCATION_FILTER.test(r.staging_location || '')).forEach(r => {
+      const t = byTote[r.containerBarcode] || (byTote[r.containerBarcode] = {
+        tote: r.containerBarcode, staging_location: r.staging_location, ds_name: r.destination_darkstore,
+        source_wh: r.source_warehouse_code, target_shipped_at: r.target_shipped_at,
+        request_creation_date: r.request_creation_date, ageing_hours: r.ageing_hours, orders: new Set()
+      });
+      t.orders.add(r.order_nr);
+      if ((r.ageing_hours || 0) > (t.ageing_hours || 0)) t.ageing_hours = r.ageing_hours;
+    });
+    return byTote;
+  }
+
   async function collect(say) {
     const today = new Date();
-    say('بجيب لوكيشنات الاستيدج…');
+    const pending = await pendingRelease(say);
+    const wanted = Object.keys(pending);
+    say(`لقيت ${wanted.length} توت AMB. بجيب لوكيشنات الاستيدج من Minutes…`);
     const sv = await post('staging-view', {
       dataDateFrom: ymd(addDays(today, -LOOKBACK_DAYS)), dataDateTo: ymd(today),
-      warehouses: WAREHOUSES, numberOfRows: 500, offset: 0
+      warehouses: REPORT_WAREHOUSES, numberOfRows: 1000, offset: 0
     });
-    const locs = (sv.data || []).map(l => ({ loc: l.staging_location, ds: l.dst_darkstore_partner_code, dsName: l.dst_darkstore_name }));
+    const wantedLocs = new Set(Object.values(pending).map(t => t.staging_location));
+    const locs = (sv.data || []).filter(l => wantedLocs.has(l.staging_location))
+      .map(l => ({ loc: l.staging_location, ds: l.dst_darkstore_partner_code, dsName: l.dst_darkstore_name }));
 
-    const totes = [], items = [];
+    const contents = {};
     let done = 0;
     await pool(locs, 6, async l => {
       for (let off = 0; ; off += 200) {
-        const j = await post('staging-location-view', { stagingLocation: l.loc, darkstore: l.ds, numberOfRows: 200, offset: off });
+        const j = await post('staging-location-view', { stagingLocation: l.loc, darkstore: l.ds, numberOfRows: 200, offset: off }).catch(() => ({ data: [] }));
         const rows = j.data || [];
-        rows.forEach(x => {
-          totes.push({
-            tote: x.container_barcode, tote_base: base(x.container_barcode), staging_location: l.loc,
-            ds_code: l.ds, ds_name: l.dsName, source_wh: x.src_partner_warehouse_code,
-            sku_count: x.sku_count, qty: x.qty, shipment_cutoff: x.shipment_cutoff,
-            staged_at: x.staged_at, staged_by: x.staged_by, age_hours: x.age_hours
-          });
-          (x.container_contents || []).forEach(i => items.push({
-            tote: x.container_barcode, sku: i.sku, title: i.title, barcode: i.pbarcode_canonical,
-            qty: i.qty, image_key: (i.image_keys || [])[0] || ''
-          }));
-        });
+        rows.forEach(x => { if (pending[x.container_barcode]) contents[x.container_barcode] = Object.assign({ _loc: l }, x); });
         if (rows.length < 200) break;
       }
-      say(`لوكيشنات: ${++done}/${locs.length} · توتات: ${totes.length}`);
+      say(`محتويات: ${++done}/${locs.length} لوكيشن`);
+    });
+
+    const dsByLoc = {}; locs.forEach(l => dsByLoc[l.loc] = l.ds);
+    const totes = [], items = [];
+    Object.values(pending).forEach(p => {
+      const x = contents[p.tote] || {};
+      totes.push({
+        tote: p.tote, tote_base: base(p.tote), staging_location: p.staging_location,
+        ds_code: (x._loc && x._loc.ds) || dsByLoc[p.staging_location] || '', ds_name: p.ds_name,
+        source_wh: p.source_wh, orders: [...p.orders].join(', '),
+        target_shipped_at: p.target_shipped_at, request_creation_date: p.request_creation_date,
+        sku_count: x.sku_count == null ? '' : x.sku_count, qty: x.qty == null ? '' : x.qty,
+        shipment_cutoff: x.shipment_cutoff || p.target_shipped_at || '',
+        staged_at: x.staged_at || '', staged_by: x.staged_by || '', age_hours: p.ageing_hours,
+        has_contents: x.container_barcode ? 'yes' : 'no'
+      });
+      (x.container_contents || []).forEach(i => items.push({
+        tote: p.tote, sku: i.sku, title: i.title, barcode: i.pbarcode_canonical,
+        qty: i.qty, image_key: (i.image_keys || [])[0] || ''
+      }));
     });
 
     // البيكرز: جوبات البيك في أيام الـ staging (واليوم اللي قبله)
