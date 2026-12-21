@@ -81,7 +81,7 @@ function doGet(e) {
   CALLBACK_ = /^[A-Za-z_$][\w$]{0,40}$/.test(p.callback || '') ? p.callback : '';
   if (!checkKey_(p.key)) return json_({ ok: false, error: 'wrong key' });
   try {
-    if (p.action === 'list') return json_({ ok: true, meta: meta_(), totes: data_().totes });
+    if (p.action === 'list') return json_({ ok: true, meta: meta_(), totes: readTab_(SpreadsheetApp.openById(CFG.DATA_ID), 'Totes') });
     if (p.action === 'tote') return json_(Object.assign({ ok: true }, tote_(p.id)));
     if (p.action === 'barcode') return json_({ ok: true, barcode: p.id, cpo: cpo_([String(p.id || '').trim()])[String(p.id || '').trim()] || [] });
     return json_({ ok: true, meta: meta_() });

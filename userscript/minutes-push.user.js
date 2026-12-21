@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Minutes - ارفع توتات الاستيدج للموقع
 // @namespace    noon-minutes-pending-release-staging
-// @version      1.1
+// @version      1.2
 // @description  زرار في Minutes بيسحب توتات Pending Release Staging (الـ AMB بس) من DC Universe، ويجيب محتوياتها والصور والبيكرز من Minutes، ويرفعها للموقع
 // @match        https://minutes-central-warehouse.noon.team/*
 // @grant        GM_xmlhttpRequest
@@ -156,14 +156,24 @@
   }
 
   // ===== الواجهة =====
+  const LS_EVERY = 'prs_push_every_min';
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;bottom:20px;left:20px;z-index:99999;display:flex;flex-direction:column;gap:6px;align-items:flex-start;direction:rtl;font:600 13px system-ui';
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:6px;align-items:center';
   const btn = document.createElement('button');
   btn.textContent = '⬆️ ارفع توتات الاستيدج';
   btn.style.cssText = 'background:#FEEE00;color:#111;border:0;border-radius:22px;padding:9px 15px;box-shadow:0 3px 12px rgba(0,0,0,.25);cursor:pointer;font:inherit';
+  const sel = document.createElement('select');
+  sel.title = 'رفع تلقائي';
+  sel.style.cssText = 'border-radius:14px;padding:6px 8px;border:1px solid #ccc;background:#fff;font:inherit;box-shadow:0 3px 12px rgba(0,0,0,.15)';
+  sel.innerHTML = '<option value="0">تلقائي: مقفول</option><option value="5">كل 5د</option><option value="10">كل 10د</option><option value="20">كل 20د</option><option value="custom">مدة تانية…</option>';
+  row.append(btn, sel);
   const msg = document.createElement('div');
-  msg.style.cssText = 'background:#111;color:#fff;border-radius:8px;padding:6px 10px;display:none;max-width:320px';
-  box.append(btn, msg);
+  msg.style.cssText = 'background:#111;color:#fff;border-radius:8px;padding:6px 10px;display:none;max-width:340px';
+  const nxt = document.createElement('div');
+  nxt.style.cssText = 'background:#fff;color:#333;border-radius:8px;padding:3px 8px;font-size:12px;display:none;box-shadow:0 2px 8px rgba(0,0,0,.15)';
+  box.append(row, msg, nxt);
   if (SITE_URL) {
     const a = document.createElement('a'); a.href = SITE_URL; a.target = '_blank'; a.textContent = '🔎 افتح الموقع';
     a.style.cssText = 'background:#1F4E78;color:#fff;border-radius:22px;padding:7px 13px;text-decoration:none';
@@ -172,15 +182,51 @@
   document.body.appendChild(box);
   const say = t => { msg.style.display = 'block'; msg.textContent = t; };
 
-  btn.onclick = async () => {
+  let running = false;
+  async function run() {
+    if (running) return;
     if (!APPS_SCRIPT_URL) { say('حط APPS_SCRIPT_URL في أول السكريبت'); return; }
-    btn.disabled = true;
+    running = true; btn.disabled = true;
     try {
       const data = await collect(say);
       say(`برفع ${data.totes.length} توت و ${data.items.length} صنف…`);
       const r = await send(Object.assign({ key: ACCESS_KEY, pushedAt: new Date().toISOString(), pushedBy: 'Minutes' }, data));
-      say(r.ok ? `✅ اترفع ${r.totes} توت و ${r.items} صنف` : '❌ ' + (r.error || 'حصل خطأ'));
+      const t = new Date(); const hh = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+      say(r.ok ? `✅ اترفع ${r.totes} توت و ${r.items} صنف (${hh})` : '❌ ' + (r.error || 'حصل خطأ'));
     } catch (e) { say('❌ ' + e.message); }
-    btn.disabled = false;
+    running = false; btn.disabled = false;
+  }
+  btn.onclick = run;
+
+  // ===== الرفع التلقائي =====
+  let timer = null, nextAt = 0;
+  function setEvery(min) {
+    try { localStorage.setItem(LS_EVERY, String(min)); } catch (e) {}
+    if ([...sel.options].some(o => o.value === String(min))) sel.value = String(min);
+    else {
+      let o = sel.querySelector('option[data-c]');
+      if (!o) { o = document.createElement('option'); o.dataset.c = '1'; sel.insertBefore(o, sel.lastElementChild); }
+      o.value = String(min); o.textContent = `كل ${min}د`; sel.value = String(min);
+    }
+    clearInterval(timer); timer = null; nextAt = 0;
+    if (min > 0) { nextAt = Date.now() + min * 60000; timer = setInterval(() => { nextAt = Date.now() + min * 60000; run(); }, min * 60000); }
+  }
+  setInterval(() => {
+    if (!nextAt) { nxt.style.display = 'none'; return; }
+    const s = Math.max(0, Math.round((nextAt - Date.now()) / 1000));
+    nxt.style.display = 'block';
+    nxt.textContent = `الرفع الجاي بعد ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 1000);
+  sel.onchange = () => {
+    let v = sel.value;
+    if (v === 'custom') {
+      const n = parseInt(prompt('كل كام دقيقة؟', localStorage.getItem(LS_EVERY) || '5'), 10);
+      if (!(n > 0)) { setEvery(Number(localStorage.getItem(LS_EVERY) || 0)); return; }
+      v = n;
+    }
+    setEvery(Number(v));
+    if (Number(v) > 0) run();
   };
+  let saved = 5; try { const x = localStorage.getItem(LS_EVERY); if (x !== null) saved = Number(x); } catch (e) {}
+  setEvery(saved);
 })();
