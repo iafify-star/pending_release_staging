@@ -197,7 +197,7 @@ async function loadList() {
 }
 async function refresh(silent) {
   if (silent) {
-    try { const j = await api({ action: 'all' }); cache = j.snap; idx = index(cache); await loadList(); route(); } catch (e) {}
+    try { const j = await api({ action: 'all' }); cache = j.snap; idx = index(cache); await loadList(); if (location.hash === '#multi') { if ($('mout')) multiSearch(); } else route(); } catch (e) {}
   } else { cache = null; route(); }
 }
 
@@ -229,6 +229,7 @@ function renderList() {
       <select id="fds"><option value="">كل الدارك ستورز</option>${dss.map(l => `<option ${l === filt.ds ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <select id="fsort"><option value="age">الأقدم الأول</option><option value="loc" ${filt.sort === 'loc' ? 'selected' : ''}>حسب اللوكيشن</option><option value="qty" ${filt.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option></select>
     </div>
+    <div class="bar"><button id="multiBtn">🔢 دور بكذا باركود</button></div>
     <div class="bar dates">
       <select id="fdf">
         <option value="staged_at" ${filt.dfield === 'staged_at' ? 'selected' : ''}>يوم الاستيدج</option>
@@ -258,6 +259,7 @@ function renderList() {
   $('dToday').onclick = () => { filt.from = filt.to = todayKey(0); renderList(); };
   $('dYday').onclick = () => { filt.from = filt.to = todayKey(-1); renderList(); };
   $('dAll').onclick = () => { filt.from = filt.to = ''; renderList(); };
+  $('multiBtn').onclick = () => { location.hash = 'multi'; };
   document.querySelectorAll('.tcard').forEach(c => c.onclick = () => { location.hash = 'tote=' + encodeURIComponent(c.dataset.t); });
 }
 
@@ -327,12 +329,68 @@ async function renderTote(id) {
   window.scrollTo(0, 0);
 }
 
+// ---------- دور بكذا باركود ----------
+let multiText = '';
+function renderMulti() {
+  $('view').innerHTML = `
+    <button class="ghost back" onclick="location.hash=''">→ رجوع للقايمة</button>
+    <section><h3>دور بكذا باركود</h3>
+      <p class="muted">اكتب أو اعمل سكان للباركودات، كل واحد في سطر أو بينهم مسافة.</p>
+      <textarea id="mb" rows="6" style="width:100%;padding:10px;border:1px solid #d1d5db;border-radius:10px;font-size:15px;direction:ltr" placeholder="6224007367513&#10;6223001510314">${esc(multiText)}</textarea>
+      <p><button id="mgo">دور</button> <button class="ghost" id="mclr">امسح</button></p>
+    </section>
+    <div id="mout"></div>`;
+  const run = () => { multiText = $('mb').value; multiSearch(); };
+  $('mgo').onclick = run;
+  $('mclr').onclick = () => { multiText = ''; $('mb').value = ''; $('mout').innerHTML = ''; $('mb').focus(); };
+  $('mb').oninput = () => { clearTimeout(window.__mt); window.__mt = setTimeout(run, 400); };
+  $('mb').focus();
+  if (multiText) multiSearch();
+}
+function multiSearch() {
+  const codes = [...new Set(multiText.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean))];
+  if (!codes.length) { $('mout').innerHTML = ''; return; }
+  const want = new Set(codes);
+  const byTote = {}, byCode = {};
+  cache.items.forEach(i => {
+    if (!want.has(i.barcode)) return;
+    (byTote[i.tote] = byTote[i.tote] || []).push(i);
+    (byCode[i.barcode] = byCode[i.barcode] || []).push(i);
+  });
+  const toteOf = {}; cache.totes.forEach(t => toteOf[t.tote] = t);
+  const ranked = Object.keys(byTote).map(t => ({ t: toteOf[t] || { tote: t }, its: byTote[t], n: new Set(byTote[t].map(i => i.barcode)).size }))
+    .sort((a, b) => b.n - a.n || (Number(b.t.age_hours) || 0) - (Number(a.t.age_hours) || 0));
+  const missing = codes.filter(c => !byCode[c]);
+  const toteCard = r => `
+    <div class="tcard" data-t="${esc(r.t.tote)}">
+      <div class="id">${esc(r.t.tote)}</div>
+      <div class="row"><b>${r.n} من ${codes.length} باركود</b><span class="age ${ageCls(r.t.age_hours)}">${esc(r.t.age_hours)} ساعة</span></div>
+      <div class="row muted"><span>${esc(r.t.staging_location || '')}</span><span>${esc(r.t.ds_name || r.t.ds_code || '')}</span></div>
+      <div class="muted" style="margin-top:6px">${r.its.map(i => `${esc(i.barcode)} · ${esc(i.title)} · <b>${esc(i.qty)}</b>`).join('<br>')}</div>
+    </div>`;
+  const perCode = codes.filter(c => byCode[c]).map(c => {
+    const its = byCode[c];
+    return `<div class="person"><b>${esc(c)}</b> · ${esc(its[0].title)}
+      <div class="muted">${its.map(i => { const t = toteOf[i.tote] || {}; return `<a href="#tote=${encodeURIComponent(i.tote)}">${esc(i.tote)}</a> (${esc(t.staging_location || '')} · ${esc(i.qty)} قطعة)`; }).join(' · ')}</div></div>`;
+  }).join('');
+  $('mout').innerHTML = `
+    <section><h3>التوتات الأقرب (${ranked.length})</h3>
+      ${ranked.length ? `<div class="list">${ranked.map(toteCard).join('')}</div>` : '<p class="muted">مفيش ولا توت فيه الباركودات دي</p>'}
+    </section>
+    <section><h3>كل باركود في أنهي توت</h3>${perCode || '<p class="muted">—</p>'}
+      ${missing.length ? `<p class="err">مش موجودين في أي توت: ${missing.map(esc).join('، ')}</p>` : ''}
+    </section>`;
+  document.querySelectorAll('#mout .tcard').forEach(c => c.onclick = () => { location.hash = 'tote=' + encodeURIComponent(c.dataset.t); });
+}
+
 async function route() {
   const m = location.hash.match(/tote=([^&]+)/);
   try {
     if (!cache) $('view').innerHTML = '<div class="spin">بحمّل التوتات…</div>';
     await loadList();
-    if (m) renderTote(decodeURIComponent(m[1])); else renderList();
+    if (m) renderTote(decodeURIComponent(m[1]));
+    else if (location.hash === '#multi') renderMulti();
+    else renderList();
   } catch (e) { $('view').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 window.addEventListener('hashchange', route);
