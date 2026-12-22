@@ -185,7 +185,7 @@ $('every').onchange = e => {
 };
 
 // ---------- الداتا: لقطة واحدة فيها كل حاجة ----------
-let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age', dfield: 'staged_at', from: '', to: '' };
+let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age', dfield: 'staged_at', from: '', to: '', maxq: '' };
 const uid = u => String(u || '').split('@')[0].toUpperCase();
 function index(snap) {
   const items = {}, pickers = {};
@@ -222,9 +222,11 @@ function renderList() {
     (!q || idx.search[t.tote].includes(q)) &&
     (!filt.loc || t.staging_location === filt.loc) &&
     (!filt.ds || (t.ds_name || t.ds_code) === filt.ds) &&
+    (filt.maxq === '' || (Number(t.qty) || 0) <= Number(filt.maxq)) &&
     (!filt.from && !filt.to || (k => k && (!filt.from || k >= filt.from) && (!filt.to || k <= filt.to))(dkey(t[filt.dfield] || (filt.dfield === 'target_shipped_at' ? t.shipment_cutoff : '')))));
   list.sort(filt.sort === 'loc' ? (a, b) => a.staging_location.localeCompare(b.staging_location, 'en', { numeric: true })
     : filt.sort === 'qty' ? (a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0)
+    : filt.sort === 'qtyAsc' ? (a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0)
     : (a, b) => (Number(b.age_hours) || 0) - (Number(a.age_hours) || 0));
   const qty = list.reduce((s, t) => s + (Number(t.qty) || 0), 0);
   const late = list.filter(t => Number(t.age_hours) >= 24).length;
@@ -239,7 +241,8 @@ function renderList() {
       <input id="fq" placeholder="دور برقم التوت أو الطلبية أو باركود/اسم صنف" value="${esc(filt.q)}">
       <select id="floc"><option value="">كل اللوكيشنات</option>${locs.map(l => `<option ${l === filt.loc ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <select id="fds"><option value="">كل الدارك ستورز</option>${dss.map(l => `<option ${l === filt.ds ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-      <select id="fsort"><option value="age">الأقدم الأول</option><option value="loc" ${filt.sort === 'loc' ? 'selected' : ''}>حسب اللوكيشن</option><option value="qty" ${filt.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option></select>
+      <select id="fsort"><option value="age">الأقدم الأول</option><option value="loc" ${filt.sort === 'loc' ? 'selected' : ''}>حسب اللوكيشن</option><option value="qty" ${filt.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option><option value="qtyAsc" ${filt.sort === 'qtyAsc' ? 'selected' : ''}>الأقل قطع</option></select>
+      <label class="muted" style="display:flex;gap:4px;align-items:center">الكمية لحد <input id="fmaxq" type="number" min="0" inputmode="numeric" value="${esc(filt.maxq)}" placeholder="كله" style="width:80px;flex:none;min-width:0;padding:7px"> قطعة</label>
     </div>
     <div class="bar"><button id="multiBtn">🔢 دور بكذا باركود</button></div>
     <div class="bar dates">
@@ -265,6 +268,7 @@ function renderList() {
   $('floc').onchange = e => { filt.loc = e.target.value; renderList(); };
   $('fds').onchange = e => { filt.ds = e.target.value; renderList(); };
   $('fsort').onchange = e => { filt.sort = e.target.value; renderList(); };
+  $('fmaxq').oninput = e => { filt.maxq = e.target.value.trim(); const p = e.target.selectionStart; renderList(); const i = $('fmaxq'); i.focus(); try { i.setSelectionRange(p, p); } catch (x) {} };
   $('fdf').onchange = e => { filt.dfield = e.target.value; renderList(); };
   $('ffrom').onchange = e => { filt.from = e.target.value; renderList(); };
   $('fto').onchange = e => { filt.to = e.target.value; renderList(); };
