@@ -21,6 +21,7 @@
   .err{color:var(--r);margin-top:12px}
   .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
   .bar input{flex:1;min-width:200px;direction:ltr;text-align:right}
+  .bar.dates{align-items:center}.bar.dates input{flex:none;min-width:0;padding:7px}.bar.dates label{display:flex;gap:4px;align-items:center}
   .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
   .stats>div{background:#fff;border-radius:10px;padding:10px}
   .stats span{display:block;font-size:12px;color:var(--m)}.stats b{font-size:20px}
@@ -109,6 +110,14 @@ function dt(s) {
   let h = d.getHours(); const ap = h < 12 ? 'ص' : 'م'; h = h % 12 || 12;
   return { day: DAYS[d.getDay()], date: `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`, time: `${h}:${pad(d.getMinutes())} ${ap}` };
 }
+function dkey(s) {
+  if (!s) return '';
+  let v = String(s).trim().replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) v += 'Z';
+  const d = new Date(v); if (isNaN(d)) return '';
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+const todayKey = (o = 0) => { const d = new Date(); d.setDate(d.getDate() + o); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const fmt = s => { const x = dt(s); return x ? `${x.day} ${x.date} · ${x.time}` : '—'; };
 const ageCls = h => (h = Number(h) || 0) >= 24 ? 'a2' : h >= 8 ? 'a1' : 'a0';
 
@@ -164,7 +173,7 @@ $('every').onchange = e => {
 };
 
 // ---------- الداتا: لقطة واحدة فيها كل حاجة ----------
-let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age' };
+let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age', dfield: 'staged_at', from: '', to: '' };
 const uid = u => String(u || '').split('@')[0].toUpperCase();
 function index(snap) {
   const items = {}, pickers = {};
@@ -200,7 +209,8 @@ function renderList() {
   const list = totes.filter(t =>
     (!q || idx.search[t.tote].includes(q)) &&
     (!filt.loc || t.staging_location === filt.loc) &&
-    (!filt.ds || (t.ds_name || t.ds_code) === filt.ds));
+    (!filt.ds || (t.ds_name || t.ds_code) === filt.ds) &&
+    (!filt.from && !filt.to || (k => k && (!filt.from || k >= filt.from) && (!filt.to || k <= filt.to))(dkey(t[filt.dfield] || (filt.dfield === 'target_shipped_at' ? t.shipment_cutoff : '')))));
   list.sort(filt.sort === 'loc' ? (a, b) => a.staging_location.localeCompare(b.staging_location, 'en', { numeric: true })
     : filt.sort === 'qty' ? (a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0)
     : (a, b) => (Number(b.age_hours) || 0) - (Number(a.age_hours) || 0));
@@ -219,6 +229,18 @@ function renderList() {
       <select id="fds"><option value="">كل الدارك ستورز</option>${dss.map(l => `<option ${l === filt.ds ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <select id="fsort"><option value="age">الأقدم الأول</option><option value="loc" ${filt.sort === 'loc' ? 'selected' : ''}>حسب اللوكيشن</option><option value="qty" ${filt.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option></select>
     </div>
+    <div class="bar dates">
+      <select id="fdf">
+        <option value="staged_at" ${filt.dfield === 'staged_at' ? 'selected' : ''}>يوم الاستيدج</option>
+        <option value="target_shipped_at" ${filt.dfield === 'target_shipped_at' ? 'selected' : ''}>معاد الشحن</option>
+        <option value="request_creation_date" ${filt.dfield === 'request_creation_date' ? 'selected' : ''}>تاريخ الطلب</option>
+      </select>
+      <label class="muted">من <input type="date" id="ffrom" value="${filt.from}"></label>
+      <label class="muted">إلى <input type="date" id="fto" value="${filt.to}"></label>
+      <button class="ghost" id="dToday">النهارده</button>
+      <button class="ghost" id="dYday">امبارح</button>
+      <button class="ghost" id="dAll">كل الأيام</button>
+    </div>
     <div class="list">${list.map(t => `
       <div class="tcard" data-t="${esc(t.tote)}">
         <div class="id">${esc(t.tote)}</div>
@@ -230,6 +252,12 @@ function renderList() {
   $('floc').onchange = e => { filt.loc = e.target.value; renderList(); };
   $('fds').onchange = e => { filt.ds = e.target.value; renderList(); };
   $('fsort').onchange = e => { filt.sort = e.target.value; renderList(); };
+  $('fdf').onchange = e => { filt.dfield = e.target.value; renderList(); };
+  $('ffrom').onchange = e => { filt.from = e.target.value; renderList(); };
+  $('fto').onchange = e => { filt.to = e.target.value; renderList(); };
+  $('dToday').onclick = () => { filt.from = filt.to = todayKey(0); renderList(); };
+  $('dYday').onclick = () => { filt.from = filt.to = todayKey(-1); renderList(); };
+  $('dAll').onclick = () => { filt.from = filt.to = ''; renderList(); };
   document.querySelectorAll('.tcard').forEach(c => c.onclick = () => { location.hash = 'tote=' + encodeURIComponent(c.dataset.t); });
 }
 
