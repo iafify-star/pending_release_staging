@@ -88,6 +88,26 @@
   .hb-t{height:14px;display:block;position:relative}
   .hb-f{position:absolute;right:0;top:0;bottom:0;border-radius:4px 0 0 4px}
   .hb-v{text-align:left;color:#666;font-variant-numeric:tabular-nums}
+  .act{margin:0 0 12px;border-top:4px solid var(--b)}
+  .act-tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .act-tabs button{background:#f1f5f9;color:#111;padding:6px 12px;font-size:13px}
+  .act-tabs button.on{background:var(--b);color:#fff}
+  .cnt{background:#fff;color:#111;border-radius:10px;padding:0 7px;margin-inline-start:4px;font-size:12px}
+  .cnt.bad{background:#dc3c3d;color:#fff}
+  .find-top{position:sticky;top:64px;z-index:3;box-shadow:0 4px 14px rgba(0,0,0,.06)}
+  .fprog{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:16px}
+  .pbar{height:10px;background:#e5e7eb;border-radius:6px;overflow:hidden;margin-top:6px}.pbar span{display:block;height:100%;background:#0aac23}
+  .smsg{margin-top:8px;padding:10px;border-radius:10px;font-size:15px}
+  .smsg.good{background:#dcfce7;color:#14532d}.smsg.warn{background:#fef3c7;color:#78350f}.smsg.bad{background:#fee2e2;color:#7f1d1d}
+  .fl{background:#fff;border-radius:12px;margin-top:12px;border:1px solid #e5e7eb;border-right:6px solid var(--b);overflow:hidden}
+  .fl.done{border-right-color:#0aac23;opacity:.7}
+  .fl-h{display:flex;gap:10px;align-items:center;padding:10px 12px;background:#f8fafc;border-bottom:1px solid #e5e7eb}
+  .fl-loc{font-size:20px;font-weight:800;direction:ltr}
+  .fl-c{margin-inline-start:auto}
+  .fr{display:grid;grid-template-columns:28px 1fr auto auto auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer}
+  .fr input{width:22px;height:22px}
+  .fr-id{font-weight:700;font-size:15px}
+  .fr.ok{background:#f0fdf4}.fr.ok .fr-id{text-decoration:line-through;color:#6b7280}
   @media(max-width:900px){.ch-grid{grid-template-columns:1fr}}
   @media(max-width:700px){.grid,.stats{grid-template-columns:repeat(2,1fr)}}
 </style>
@@ -204,7 +224,9 @@ $('every').onchange = e => {
 };
 
 // ---------- الداتا: لقطة واحدة فيها كل حاجة ----------
-let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age', dfield: 'staged_at', from: '', to: '', maxq: '', age: '', late: false };
+let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age', dfield: 'staged_at', from: '', to: '', maxq: '', age: '', late: false, cut: false, only: '' };
+let actTab = store.get('prs_act') || 'cut';
+let lastList = [];
 let chartMetric = 'totes', chartsOpen = store.get('prs_charts') !== '0';
 const alertH = () => Number(store.get('prs_alert') || 24);
 const AGE_B = [
@@ -213,6 +235,9 @@ const AGE_B = [
   { k: 'b2', label: '24 لـ 48 ساعة', min: 24, max: 48, c: '#f18a59', icon: '!!' },
   { k: 'b3', label: 'أكتر من 48 ساعة', min: 48, max: 1e9, c: '#dc3c3d', icon: '⚠' },
 ];
+function tsOf(s) { if (!s) return NaN; let v = String(s).trim().replace(' ', 'T'); if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) v += 'Z'; return new Date(v).getTime(); }
+const cutPassed = t => { const c = tsOf(t.target_shipped_at || t.shipment_cutoff); return !isNaN(c) && c < Date.now(); };
+const hrs = ms => { const h = Math.floor(Math.abs(ms) / 3600e3), m = Math.floor(Math.abs(ms) % 3600e3 / 60e3); return h ? `${h}س ${m}د` : `${m}د`; };
 const bucketOf = h => { h = Number(h) || 0; return AGE_B.find(b => h >= b.min && h < b.max).k; };
 const uid = u => String(u || '').split('@')[0].toUpperCase();
 function index(snap) {
@@ -237,7 +262,7 @@ async function loadList() {
 }
 async function refresh(silent) {
   if (silent) {
-    try { const j = await api({ action: 'all' }); cache = j.snap; idx = index(cache); await loadList(); if (location.hash === '#multi') { if ($('mout')) multiSearch(); } else route(); } catch (e) {}
+    try { const j = await api({ action: 'all' }); cache = j.snap; idx = index(cache); await loadList(); if (location.hash === '#multi') { if ($('mout')) multiSearch(); } else if (location.hash === '#find') { if (!$('scan') || !$('scan').value) renderFind(); } else route(); } catch (e) {}
   } else { cache = null; route(); }
 }
 
@@ -253,11 +278,14 @@ function renderList() {
     (filt.maxq === '' || (Number(t.qty) || 0) <= Number(filt.maxq)) &&
     (!filt.age || bucketOf(t.age_hours) === filt.age) &&
     (!filt.late || (Number(t.age_hours) || 0) >= alertH()) &&
+    (!filt.cut || cutPassed(t)) &&
+    (!filt.only || filt.only.split(',').includes(t.tote)) &&
     (!filt.from && !filt.to || (k => k && (!filt.from || k >= filt.from) && (!filt.to || k <= filt.to))(dkey(t[filt.dfield] || (filt.dfield === 'target_shipped_at' ? t.shipment_cutoff : '')))));
   list.sort(filt.sort === 'loc' ? (a, b) => a.staging_location.localeCompare(b.staging_location, 'en', { numeric: true })
     : filt.sort === 'qty' ? (a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0)
     : filt.sort === 'qtyAsc' ? (a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0)
     : (a, b) => (Number(b.age_hours) || 0) - (Number(a.age_hours) || 0));
+  lastList = list.map(t => t.tote);
   const qty = list.reduce((s, t) => s + (Number(t.qty) || 0), 0);
   const late = list.filter(t => Number(t.age_hours) >= 24).length;
   const AH = alertH();
@@ -282,6 +310,7 @@ function renderList() {
       <label class="muted" style="margin-inline-start:auto;color:#7f1d1d">نبّهني بعد <input id="alertH" type="number" min="1" value="${AH}" style="width:64px;padding:5px"> ساعة</label>
     </div>` : `<div class="alert ok"><span class="sicon" style="background:#0aac23">✓</span> مفيش توت متأخر أكتر من ${AH} ساعة
       <label class="muted" style="margin-inline-start:auto">نبّهني بعد <input id="alertH" type="number" min="1" value="${AH}" style="width:64px;padding:5px"> ساعة</label></div>`}
+    ${actionCenter(totes, AH)}
     <div class="stats">
       <div><span>توتات</span><b>${list.length}</b></div>
       <div><span>قطع</span><b>${qty.toLocaleString('en')}</b></div>
@@ -308,7 +337,7 @@ function renderList() {
       <select id="fsort"><option value="age">الأقدم الأول</option><option value="loc" ${filt.sort === 'loc' ? 'selected' : ''}>حسب اللوكيشن</option><option value="qty" ${filt.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option><option value="qtyAsc" ${filt.sort === 'qtyAsc' ? 'selected' : ''}>الأقل قطع</option></select>
       <label class="muted" style="display:flex;gap:4px;align-items:center">الكمية لحد <input id="fmaxq" type="number" min="0" inputmode="numeric" value="${esc(filt.maxq)}" placeholder="كله" style="width:80px;flex:none;min-width:0;padding:7px"> قطعة</label>
     </div>
-    <div class="bar"><button id="multiBtn">🔢 دور بكذا باركود</button></div>
+    <div class="bar"><button id="multiBtn">🔢 دور بكذا باركود</button><button id="findBtn" style="background:#0aac23">🔍 لقّي التوتات دي (${list.length})</button><button class="ghost" id="xlsBtn">⬇ نزّل القايمة Excel (${list.length})</button>${filt.cut || filt.only ? '<button class="ghost" id="clrAct">امسح فلتر اللوحة</button>' : ''}</div>
     <div class="bar dates">
       <select id="fdf">
         <option value="staged_at" ${filt.dfield === 'staged_at' ? 'selected' : ''}>يوم الاستيدج</option>
@@ -340,6 +369,16 @@ function renderList() {
   $('dYday').onclick = () => { filt.from = filt.to = todayKey(-1); renderList(); };
   $('dAll').onclick = () => { filt.from = filt.to = ''; renderList(); };
   $('multiBtn').onclick = () => { location.hash = 'multi'; };
+  $('xlsBtn').onclick = () => exportCsv(list);
+  $('findBtn').onclick = () => { findSet = lastList.slice(); store.set('prs_find_set', JSON.stringify(findSet)); location.hash = 'find'; };
+  if ($('clrAct')) $('clrAct').onclick = () => { filt.cut = false; filt.only = ''; renderList(); };
+  document.querySelectorAll('.act-tabs button').forEach(b => b.onclick = () => { actTab = b.dataset.t; store.set('prs_act', actTab); renderList(); });
+  document.querySelectorAll('[data-act]').forEach(el => el.onclick = () => {
+    const a = el.dataset.act, v = el.dataset.v || '';
+    if (a === 'cut') { filt.cut = true; filt.ds = v; filt.only = ''; }
+    if (a === 'only') { filt.only = v; filt.cut = false; filt.ds = ''; filt.loc = ''; }
+    renderList(); window.scrollTo({ top: document.querySelector('.list').offsetTop - 80, behavior: 'smooth' });
+  });
   document.querySelectorAll('.hb').forEach(b => b.onclick = () => { const kd = b.dataset.kind, k = b.dataset.k; filt[kd] = filt[kd] === k ? '' : k; renderList(); });
   document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { chartMetric = b.dataset.m; renderList(); });
   $('chToggle').onclick = () => { chartsOpen = !chartsOpen; store.set('prs_charts', chartsOpen ? '1' : '0'); renderList(); };
@@ -347,6 +386,107 @@ function renderList() {
   if ($('lateBtn')) $('lateBtn').onclick = () => { filt.late = !filt.late; renderList(); };
   $('alertH').onchange = e => { const n = parseInt(e.target.value, 10); if (n > 0) store.set('prs_alert', String(n)); renderList(); };
   document.querySelectorAll('.tcard').forEach(c => c.onclick = () => { location.hash = 'tote=' + encodeURIComponent(c.dataset.t); });
+}
+
+// ---------- لقّي التوتات ----------
+let findSet = (() => { try { return JSON.parse(store.get('prs_find_set') || '[]'); } catch (e) { return []; } })();
+const foundGet = () => { try { const o = JSON.parse(store.get('prs_found') || '{}'); return o.day === todayKey(0) ? o.t : {}; } catch (e) { return {}; } };
+const foundSet = t => store.set('prs_found', JSON.stringify({ day: todayKey(0), t }));
+const locNum = l => { const m = String(l).match(/(\d+)\s*$/); return m ? +m[1] : 9999; };
+function renderFind(msg) {
+  const byTote = {}; cache.totes.forEach(t => byTote[t.tote] = t);
+  const list = findSet.map(k => byTote[k]).filter(Boolean);
+  const gone = findSet.length - list.length;
+  const found = foundGet();
+  const groups = {};
+  list.forEach(t => (groups[t.staging_location] = groups[t.staging_location] || []).push(t));
+  const locs = Object.keys(groups).sort((a, b) => locNum(a) - locNum(b) || a.localeCompare(b));
+  const nFound = list.filter(t => found[t.tote]).length;
+  const pct = list.length ? Math.round(nFound / list.length * 100) : 0;
+  const cards = locs.map(l => {
+    const ts = groups[l].sort((a, b) => (found[a.tote] ? 1 : 0) - (found[b.tote] ? 1 : 0) || (Number(b.age_hours) || 0) - (Number(a.age_hours) || 0));
+    const left = ts.filter(t => !found[t.tote]).length;
+    return `<div class="fl ${left ? '' : 'done'}">
+      <div class="fl-h"><span class="fl-loc">${esc(l)}</span><span class="muted">${esc(ts[0].ds_name || ts[0].ds_code || '')}</span>
+        <span class="fl-c">${left ? `فاضل <b>${left}</b> من ${ts.length}` : '✓ خلص'}</span></div>
+      ${ts.map(t => `<label class="fr ${found[t.tote] ? 'ok' : ''}" data-t="${esc(t.tote)}">
+        <input type="checkbox" ${found[t.tote] ? 'checked' : ''}>
+        <span class="fr-id ltr">${esc(t.tote)}</span>
+        <span>${esc(t.qty || '—')} قطعة</span>
+        <span class="age ${ageCls(t.age_hours)}">${esc(t.age_hours)} س</span>
+        <a href="#tote=${encodeURIComponent(t.tote)}" class="muted" onclick="event.stopPropagation()">تفاصيل</a>
+      </label>`).join('')}
+    </div>`;
+  }).join('');
+  $('view').innerHTML = `
+    <button class="ghost back" onclick="location.hash=''">→ رجوع للقايمة</button>
+    <section class="find-top">
+      <div class="fprog"><b>لقيت ${nFound} من ${list.length}</b><span class="muted">${locs.length} لوكيشن${gone ? ` · ${gone} توت اتعمله Release واتشال` : ''}</span></div>
+      <div class="pbar"><span style="width:${pct}%"></span></div>
+      <form id="scanF" class="bar" style="margin:10px 0 0"><input id="scan" placeholder="اعمل سكان للتوت هنا" autocomplete="off" style="font-size:18px"><button>✓</button></form>
+      <div id="scanMsg">${msg || ''}</div>
+      <p style="margin:8px 0 0"><button class="ghost" id="fReset">ابدأ من الأول</button></p>
+    </section>
+    ${cards || '<p class="muted">مفيش توتات. ارجع للقايمة واختار فلتر ودوس "لقّي التوتات دي".</p>'}`;
+  const mark = (tote, v) => { const f = foundGet(); if (v) f[tote] = Date.now(); else delete f[tote]; foundSet(f); };
+  document.querySelectorAll('.fr input').forEach(c => c.onchange = e => { mark(e.target.closest('.fr').dataset.t, e.target.checked); renderFind(); });
+  $('fReset').onclick = () => { if (confirm('تمسح كل اللي علّمت عليه؟')) { foundSet({}); renderFind(); } };
+  $('scanF').onsubmit = e => {
+    e.preventDefault();
+    const raw = $('scan').value.trim().toUpperCase(); if (!raw) return;
+    const b = raw.replace(/_V\d+$/, '');
+    const t = list.find(x => x.tote.toUpperCase() === raw || x.tote.toUpperCase().replace(/_V\d+$/, '') === b);
+    let m;
+    if (t) { mark(t.tote, true); m = `<div class="smsg good">✓ ${esc(t.tote)} · مكانه <b>${esc(t.staging_location)}</b> · ${esc(t.qty)} قطعة</div>`; }
+    else { const o = idx.byBase[b] || idx.byBase[raw]; m = o ? `<div class="smsg warn">⚠ ${esc(o.tote)} مش من القايمة دي · مكانه <b>${esc(o.staging_location)}</b> (${esc(o.ds_name || o.ds_code)})</div>` : `<div class="smsg bad">✗ ${esc(raw)} مش موجود في الـ Pending Release</div>`; }
+    renderFind(m);
+    setTimeout(() => { const i = $('scan'); if (i) i.focus(); }, 0);
+  };
+  setTimeout(() => { const i = $('scan'); if (i) i.focus(); }, 0);
+}
+
+// ---------- لوحة "محتاج تتصرف فيه" ----------
+function actionCenter(totes, AH) {
+  const now = Date.now();
+  // 1) فات معاد الشحن
+  const cut = totes.filter(cutPassed);
+  const byDs = {};
+  cut.forEach(t => { const k = t.ds_name || t.ds_code; const g = byDs[k] = byDs[k] || { n: 0, q: 0, worst: 0, locs: new Set() }; g.n++; g.q += Number(t.qty) || 0; g.worst = Math.max(g.worst, now - tsOf(t.target_shipped_at || t.shipment_cutoff)); g.locs.add(t.staging_location); });
+  const cutRows = Object.entries(byDs).sort((a, b) => b[1].worst - a[1].worst).map(([k, g]) => `
+    <tr class="click" data-act="cut" data-v="${esc(k)}"><td>${esc(k)}</td><td>${[...g.locs].map(esc).join('، ')}</td><td><b>${g.n}</b></td><td>${g.q.toLocaleString('en')}</td><td style="color:var(--r)">من ${hrs(g.worst)}</td></tr>`).join('');
+  const soon = totes.filter(t => { const c = tsOf(t.target_shipped_at || t.shipment_cutoff); return !isNaN(c) && c >= now && c - now <= 2 * 3600e3; });
+  // 2) توتات تنفع تتدمج
+  const small = {};
+  totes.forEach(t => { const q = Number(t.qty) || 0; if (q > 0 && q <= 3) { const k = (t.ds_name || t.ds_code) + '|' + t.staging_location; (small[k] = small[k] || []).push(t); } });
+  const merge = Object.entries(small).filter(([, l]) => l.length >= 2).sort((a, b) => b[1].length - a[1].length);
+  const mergeRows = merge.map(([k, l]) => { const [ds, loc] = k.split('|'); return `
+    <tr class="click" data-act="only" data-v="${esc(l.map(t => t.tote).join(','))}"><td>${esc(ds)}</td><td>${esc(loc)}</td><td><b>${l.length}</b></td><td>${l.reduce((x, t) => x + (Number(t.qty) || 0), 0)}</td><td class="ltr muted">${l.map(t => esc(t.tote.replace(/_v\d+$/i, ''))).join(' · ')}</td></tr>`; }).join('');
+  // 3) ناس الاستيدج النهارده
+  const today = todayKey(0), ppl = {};
+  totes.forEach(t => { if (dkey(t.staged_at) !== today) return; const id = uid(t.staged_by); if (!id) return; const p = ppl[id] = ppl[id] || { n: 0, q: 0, last: 0, totes: [] }; p.n++; p.q += Number(t.qty) || 0; p.last = Math.max(p.last, tsOf(t.staged_at)); p.totes.push(t.tote); });
+  const pplRows = Object.entries(ppl).sort((a, b) => b[1].n - a[1].n).map(([id, p]) => { const info = (cache.people || {})[id]; return `
+    <tr class="click" data-act="only" data-v="${esc(p.totes.join(','))}"><td><b>${esc(info && info.name ? info.name : id)}</b><div class="muted ltr">${esc(id)}</div></td><td>${info && info.shift ? `<span class="chip">${esc(info.shift)}</span>` : '<span class="muted">—</span>'}</td><td><b>${p.n}</b></td><td>${p.q.toLocaleString('en')}</td><td>${fmt(new Date(p.last).toISOString()).split('·')[1] || ''}<div class="muted">من ${hrs(now - p.last)}</div></td></tr>`; }).join('');
+  const T = (k, label, n, bad) => `<button data-t="${k}" class="${actTab === k ? 'on' : ''}">${label} <span class="cnt ${bad && n ? 'bad' : ''}">${n}</span></button>`;
+  const body = actTab === 'cut' ? (cut.length ? `<p class="muted" style="margin:6px 0">${cut.length} توت معاد شحنهم فات${soon.length ? ` · و ${soon.length} توت معادهم خلال ساعتين` : ''}. دوس على الدارك ستور يعرضلك توتاته.</p>
+        <table class="tt"><tr><th>الدارك ستور</th><th>اللوكيشن</th><th>توتات</th><th>قطع</th><th>فات المعاد</th></tr>${cutRows}</table>` : `<p class="ok" style="margin:8px 0">مفيش توت فات معاد شحنه${soon.length ? ` · ${soon.length} توت معادهم خلال ساعتين` : ''}</p>`)
+    : actTab === 'merge' ? (merge.length ? `<p class="muted" style="margin:6px 0">توتات رايحة نفس الدارك ستور ونفس اللوكيشن وكل واحد فيه 3 قطع أو أقل. دوس على الصف يعرضلك التوتات دي.</p>
+        <table class="tt"><tr><th>الدارك ستور</th><th>اللوكيشن</th><th>توتات</th><th>قطع</th><th>التوتات</th></tr>${mergeRows}</table>` : '<p class="ok" style="margin:8px 0">مفيش توتات صغيرة تنفع تتدمج</p>')
+    : (pplRows ? `<p class="muted" style="margin:6px 0">اللي عمل Stage النهارده من التوتات اللي لسه في الاستيدج. دوس على الاسم يعرضلك توتاته.</p>
+        <table class="tt"><tr><th>الاسم</th><th>الشيفت</th><th>توتات</th><th>قطع</th><th>آخر Stage</th></tr>${pplRows}</table>` : '<p class="muted" style="margin:8px 0">مفيش توتات اتعملها Stage النهارده لسه في الاستيدج</p>');
+  return `<section class="act"><div class="ch-head"><h3 style="margin:0">🎯 محتاج تتصرف فيه</h3>
+    <div class="act-tabs">${T('cut', 'فات معاد الشحن', cut.length, true)}${T('merge', 'تنفع تتدمج', merge.length, false)}${T('ppl', 'ناس الاستيدج النهارده', Object.keys(ppl).length, false)}</div></div>
+    ${body}</section>`;
+}
+
+function exportCsv(list) {
+  const H = ['التوت', 'لوكيشن الاستيدج', 'الدارك ستور', 'كود الدارك ستور', 'الأصناف', 'القطع', 'ساعات التأخير', 'معاد الشحن', 'فات المعاد', 'اتعمله Stage', 'اللي عمل Stage', 'الشيفت', 'الطلبية'];
+  const rows = list.map(t => { const info = (cache.people || {})[uid(t.staged_by)] || {}; return [t.tote, t.staging_location, t.ds_name, t.ds_code, t.sku_count, t.qty, t.age_hours,
+    fmt(t.target_shipped_at || t.shipment_cutoff), cutPassed(t) ? 'أيوه' : '', fmt(t.staged_at), info.name || uid(t.staged_by), info.shift || '', t.orders]; });
+  const csv = '\ufeff' + [H, ...rows].map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `pending-release-AMB-${todayKey(0)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
 }
 
 // ---------- تفاصيل التوت ----------
@@ -490,6 +630,7 @@ async function route() {
     await loadList();
     if (m) renderTote(decodeURIComponent(m[1]));
     else if (location.hash === '#multi') renderMulti();
+    else if (location.hash === '#find') renderFind();
     else renderList();
   } catch (e) { $('view').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
