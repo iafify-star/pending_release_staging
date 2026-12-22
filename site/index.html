@@ -70,6 +70,25 @@
   .tt td{padding:8px;border:0;border-bottom:1px solid #f1f5f9;text-align:right}
   .tt tr.click{cursor:pointer}.tt tr.click:hover td{background:#eef4ff}
   .ltr{direction:ltr;text-align:right}
+  .alert{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fef2f2;border:1px solid #fecaca;color:#7f1d1d;border-radius:12px;padding:10px 12px;margin-bottom:12px}
+  .alert.ok{background:#f0fdf4;border-color:#bbf7d0;color:#14532d}
+  .sicon{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border-radius:10px;color:#fff;font-size:11px;font-weight:700;padding:0 4px;margin-inline-end:6px;vertical-align:middle}
+  .tcard.late{border-color:#dc3c3d;background:#fffafa}
+  .charts{margin:0 0 12px}
+  .ch-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .seg{display:inline-flex;border:1px solid #d1d5db;border-radius:8px;overflow:hidden}
+  .seg button{background:#fff;color:#374151;border-radius:0;padding:5px 12px;font-size:13px}
+  .seg button.on{background:var(--b);color:#fff}
+  .ch-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+  .ch-grid h4{margin:0 0 6px;font-size:13px;color:#191919}
+  .ch-scroll{max-height:300px;overflow:auto;padding-inline-end:4px}
+  .hb{display:grid;grid-template-columns:minmax(90px,38%) 1fr 48px;gap:6px;align-items:center;padding:3px 4px;border-radius:6px;cursor:pointer;font-size:12px}
+  .hb:hover{background:#eef4ff}.hb.on{background:#dbeafe;outline:1px solid #257de0}
+  .hb-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#191919}
+  .hb-t{height:14px;display:block;position:relative}
+  .hb-f{position:absolute;right:0;top:0;bottom:0;border-radius:4px 0 0 4px}
+  .hb-v{text-align:left;color:#666;font-variant-numeric:tabular-nums}
+  @media(max-width:900px){.ch-grid{grid-template-columns:1fr}}
   @media(max-width:700px){.grid,.stats{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -185,7 +204,16 @@ $('every').onchange = e => {
 };
 
 // ---------- الداتا: لقطة واحدة فيها كل حاجة ----------
-let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age', dfield: 'staged_at', from: '', to: '', maxq: '' };
+let cache = null, idx = null, filt = { q: '', loc: '', ds: '', sort: 'age', dfield: 'staged_at', from: '', to: '', maxq: '', age: '', late: false };
+let chartMetric = 'totes', chartsOpen = store.get('prs_charts') !== '0';
+const alertH = () => Number(store.get('prs_alert') || 24);
+const AGE_B = [
+  { k: 'b0', label: 'أقل من 8 ساعات', min: 0, max: 8, c: '#0aac23', icon: '✓' },
+  { k: 'b1', label: '8 لـ 24 ساعة', min: 8, max: 24, c: '#fbb315', icon: '!' },
+  { k: 'b2', label: '24 لـ 48 ساعة', min: 24, max: 48, c: '#f18a59', icon: '!!' },
+  { k: 'b3', label: 'أكتر من 48 ساعة', min: 48, max: 1e9, c: '#dc3c3d', icon: '⚠' },
+];
+const bucketOf = h => { h = Number(h) || 0; return AGE_B.find(b => h >= b.min && h < b.max).k; };
 const uid = u => String(u || '').split('@')[0].toUpperCase();
 function index(snap) {
   const items = {}, pickers = {};
@@ -223,6 +251,8 @@ function renderList() {
     (!filt.loc || t.staging_location === filt.loc) &&
     (!filt.ds || (t.ds_name || t.ds_code) === filt.ds) &&
     (filt.maxq === '' || (Number(t.qty) || 0) <= Number(filt.maxq)) &&
+    (!filt.age || bucketOf(t.age_hours) === filt.age) &&
+    (!filt.late || (Number(t.age_hours) || 0) >= alertH()) &&
     (!filt.from && !filt.to || (k => k && (!filt.from || k >= filt.from) && (!filt.to || k <= filt.to))(dkey(t[filt.dfield] || (filt.dfield === 'target_shipped_at' ? t.shipment_cutoff : '')))));
   list.sort(filt.sort === 'loc' ? (a, b) => a.staging_location.localeCompare(b.staging_location, 'en', { numeric: true })
     : filt.sort === 'qty' ? (a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0)
@@ -230,13 +260,47 @@ function renderList() {
     : (a, b) => (Number(b.age_hours) || 0) - (Number(a.age_hours) || 0));
   const qty = list.reduce((s, t) => s + (Number(t.qty) || 0), 0);
   const late = list.filter(t => Number(t.age_hours) >= 24).length;
+  const AH = alertH();
+  const lateAll = totes.filter(t => (Number(t.age_hours) || 0) >= AH);
+  document.title = (lateAll.length ? `(${lateAll.length}⚠) ` : '') + 'Pending Release Staging - AMB';
+  const val = t => chartMetric === 'qty' ? (Number(t.qty) || 0) : 1;
+  const group = key => { const m = {}; list.forEach(t => { const k = key(t) || '—'; m[k] = (m[k] || 0) + val(t); }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const unit = chartMetric === 'qty' ? 'قطعة' : 'توت';
+  const bars = (rows, kind, color) => { const mx = Math.max(1, ...rows.map(r => r[1]));
+    return rows.map(([k, v]) => `<div class="hb ${filt[kind] === k ? 'on' : ''}" data-kind="${kind}" data-k="${esc(k)}" title="${esc(k)}: ${v.toLocaleString('en')} ${unit}">
+      <span class="hb-l">${esc(k)}</span><span class="hb-t"><span class="hb-f" style="width:${Math.max(2, v / mx * 100)}%;background:${color}"></span></span><span class="hb-v">${v.toLocaleString('en')}</span></div>`).join(''); };
+  const ageRows = AGE_B.map(b => [b, list.filter(t => bucketOf(t.age_hours) === b.k).reduce((x, t) => x + val(t), 0)]);
+  const ageMax = Math.max(1, ...ageRows.map(r => r[1]));
+  const ageHtml = ageRows.map(([b, v]) => `<div class="hb ${filt.age === b.k ? 'on' : ''}" data-kind="age" data-k="${b.k}" title="${b.label}: ${v.toLocaleString('en')} ${unit}">
+      <span class="hb-l"><span class="sicon" style="background:${b.c}">${b.icon}</span>${b.label}</span><span class="hb-t"><span class="hb-f" style="width:${Math.max(2, v / ageMax * 100)}%;background:${b.c}"></span></span><span class="hb-v">${v.toLocaleString('en')}</span></div>`).join('');
   $('view').innerHTML = `
+    ${lateAll.length ? `<div class="alert">
+      <span class="sicon" style="background:#dc3c3d">⚠</span>
+      <b>${lateAll.length} توت متأخر أكتر من ${AH} ساعة</b>
+      <span class="muted" style="color:#7f1d1d">(${lateAll.reduce((x, t) => x + (Number(t.qty) || 0), 0).toLocaleString('en')} قطعة)</span>
+      <button class="ghost" id="lateBtn">${filt.late ? 'اعرض الكل' : 'اعرض المتأخر بس'}</button>
+      <label class="muted" style="margin-inline-start:auto;color:#7f1d1d">نبّهني بعد <input id="alertH" type="number" min="1" value="${AH}" style="width:64px;padding:5px"> ساعة</label>
+    </div>` : `<div class="alert ok"><span class="sicon" style="background:#0aac23">✓</span> مفيش توت متأخر أكتر من ${AH} ساعة
+      <label class="muted" style="margin-inline-start:auto">نبّهني بعد <input id="alertH" type="number" min="1" value="${AH}" style="width:64px;padding:5px"> ساعة</label></div>`}
     <div class="stats">
       <div><span>توتات</span><b>${list.length}</b></div>
       <div><span>قطع</span><b>${qty.toLocaleString('en')}</b></div>
       <div><span>لوكيشنات</span><b>${new Set(list.map(t => t.staging_location)).size}</b></div>
       <div><span>متأخرة 24 ساعة+</span><b style="color:var(--r)">${late}</b></div>
     </div>
+    <section class="charts">
+      <div class="ch-head"><h3 style="margin:0">📊 الرسومات</h3>
+        <div class="seg"><button class="${chartMetric === 'totes' ? 'on' : ''}" data-m="totes">توتات</button><button class="${chartMetric === 'qty' ? 'on' : ''}" data-m="qty">قطع</button></div>
+        <button class="ghost" id="chToggle">${chartsOpen ? 'اخفي' : 'اظهر'}</button>
+        ${filt.age || filt.loc || filt.ds ? '<button class="ghost" id="chClear">امسح فلتر الرسومات</button>' : ''}
+      </div>
+      ${chartsOpen ? `<p class="muted" style="margin:4px 0 10px">دوس على أي عمود يفلتر عليه</p>
+      <div class="ch-grid">
+        <div><h4>التأخير</h4>${ageHtml}</div>
+        <div><h4>حسب اللوكيشن</h4><div class="ch-scroll">${bars(group(t => t.staging_location), 'loc', '#257de0')}</div></div>
+        <div><h4>حسب الدارك ستور</h4><div class="ch-scroll">${bars(group(t => t.ds_name || t.ds_code), 'ds', '#257de0')}</div></div>
+      </div>` : ''}
+    </section>
     <div class="bar">
       <input id="fq" placeholder="دور برقم التوت أو الطلبية أو باركود/اسم صنف" value="${esc(filt.q)}">
       <select id="floc"><option value="">كل اللوكيشنات</option>${locs.map(l => `<option ${l === filt.loc ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
@@ -258,8 +322,8 @@ function renderList() {
       <button class="ghost" id="dAll">كل الأيام</button>
     </div>
     <div class="list">${list.map(t => `
-      <div class="tcard" data-t="${esc(t.tote)}">
-        <div class="id">${esc(t.tote)}</div>
+      <div class="tcard ${(Number(t.age_hours) || 0) >= AH ? 'late' : ''}" data-t="${esc(t.tote)}">
+        <div class="id">${(Number(t.age_hours) || 0) >= AH ? '<span class="sicon" style="background:#dc3c3d">⚠</span>' : ''}${esc(t.tote)}</div>
         <div class="row"><span>${esc(t.staging_location)}</span><span class="age ${ageCls(t.age_hours)}">${esc(t.age_hours)} ساعة</span></div>
         <div class="row muted"><span>${esc(t.ds_name || t.ds_code)}</span><span>${t.qty !== '' ? esc(t.qty) + ' قطعة' : '—'}</span></div>
         <div class="row muted"><span>Stage: ${t.staged_at ? fmt(t.staged_at) : '—'}</span></div>
@@ -276,6 +340,12 @@ function renderList() {
   $('dYday').onclick = () => { filt.from = filt.to = todayKey(-1); renderList(); };
   $('dAll').onclick = () => { filt.from = filt.to = ''; renderList(); };
   $('multiBtn').onclick = () => { location.hash = 'multi'; };
+  document.querySelectorAll('.hb').forEach(b => b.onclick = () => { const kd = b.dataset.kind, k = b.dataset.k; filt[kd] = filt[kd] === k ? '' : k; renderList(); });
+  document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { chartMetric = b.dataset.m; renderList(); });
+  $('chToggle').onclick = () => { chartsOpen = !chartsOpen; store.set('prs_charts', chartsOpen ? '1' : '0'); renderList(); };
+  if ($('chClear')) $('chClear').onclick = () => { filt.age = filt.loc = filt.ds = ''; renderList(); };
+  if ($('lateBtn')) $('lateBtn').onclick = () => { filt.late = !filt.late; renderList(); };
+  $('alertH').onchange = e => { const n = parseInt(e.target.value, 10); if (n > 0) store.set('prs_alert', String(n)); renderList(); };
   document.querySelectorAll('.tcard').forEach(c => c.onclick = () => { location.hash = 'tote=' + encodeURIComponent(c.dataset.t); });
 }
 
