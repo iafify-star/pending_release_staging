@@ -20,6 +20,8 @@ const TOTE_COLS = ['tote', 'tote_base', 'staging_location', 'ds_code', 'ds_name'
   'age_hours', 'has_contents'];
 const ITEM_COLS = ['tote', 'sku', 'title', 'barcode', 'qty', 'image_key'];
 const PICK_COLS = ['tote', 'picker', 'zone', 'job_nr', 'picking_type', 'picked_qty', 'job_created_at', 'job_closed_at'];
+const PS_COLS = ['tote', 'tote_base', 'ds_code', 'ds_name', 'source_wh', 'dropzone', 'picking_zone', 'job_nr', 'picker', 'picked_at',
+  'dropped_by', 'dropped_at', 'age_hours', 'qty', 'target_shipped_at', 'suggested', 'sku_count'];
 const CPO_COLS = ['barcode', 'date', 'tote', 'src', 'ds', 'missing', 'damage', 'excess'];
 
 // ---------- مفتاح الدخول (اختياري) ----------
@@ -44,16 +46,19 @@ function doPost(e) {
   try {
     const ss = SpreadsheetApp.openById(CFG.DATA_ID);
     const totes = body.totes || [], items = body.items || [], pickers = body.pickers || [];
+    const psTotes = body.psTotes || [], psItems = body.psItems || [];
     const meta = { pushed_at: body.pushedAt || new Date().toISOString(), pushed_by: body.pushedBy || '', totes: totes.length, items: items.length };
 
     writeTab_(ss, 'Totes', TOTE_COLS, totes);
     writeTab_(ss, 'Items', ITEM_COLS, items);
     writeTab_(ss, 'Pickers', PICK_COLS, pickers);
+    writeTab_(ss, 'PS_Totes', PS_COLS, psTotes);
+    writeTab_(ss, 'PS_Items', ITEM_COLS, psItems);
     writeTab_(ss, 'Meta', ['key', 'value'], Object.keys(meta).map(k => ({ key: k, value: meta[k] })));
 
-    const cpo = cpoFor_(ss, [...new Set(items.map(i => String(i.barcode || '')).filter(Boolean))]);
-    putSnapshot_(buildSnapshot_(meta, totes, items, pickers, cpo));
-    return json_({ ok: true, totes: totes.length, items: items.length });
+    const cpo = cpoFor_(ss, [...new Set(items.concat(psItems).map(i => String(i.barcode || '')).filter(Boolean))]);
+    putSnapshot_(buildSnapshot_(meta, totes, items, pickers, cpo, psTotes, psItems));
+    return json_({ ok: true, totes: totes.length, ps: psTotes.length, items: items.length + psItems.length });
   } finally { lock.releaseLock(); }
 }
 
@@ -74,13 +79,15 @@ function readTab_(ss, name) {
 // ---------- اللقطة (كل حاجة الموقع محتاجها) ----------
 const uid_ = u => String(u || '').split('@')[0].toUpperCase();
 
-function buildSnapshot_(meta, totes, items, pickers, cpo) {
+function buildSnapshot_(meta, totes, items, pickers, cpo, psTotes, psItems) {
+  psTotes = psTotes || []; psItems = psItems || [];
   const att = attendance_();
   const people = {};
   const addP = u => { const id = uid_(u); if (id && !(id in people)) people[id] = att[id] || null; };
   totes.forEach(t => addP(t.staged_by));
   pickers.forEach(p => addP(p.picker));
-  return { meta: meta, totes: totes, items: items, pickers: pickers, cpo: compactCpo_(cpo), people: people };
+  psTotes.forEach(t => { addP(t.picker); addP(t.dropped_by); });
+  return { meta: meta, totes: totes, items: items, pickers: pickers, ps: psTotes, psItems: psItems, cpo: compactCpo_(cpo), people: people };
 }
 
 // لكل باركود: كل تواريخ الاكسس + عدد كل نوع + آخر 10 مرات بالتفصيل
@@ -120,14 +127,15 @@ function rebuildSnapshot_() {
   const ss = SpreadsheetApp.openById(CFG.DATA_ID);
   const meta = {}; readTab_(ss, 'Meta').forEach(r => meta[r.key] = r.value);
   const items = readTab_(ss, 'Items');
-  const want = new Set(items.map(i => i.barcode));
+  const psItems = readTab_(ss, 'PS_Items');
+  const want = new Set(items.concat(psItems).map(i => i.barcode));
   const cpo = {};
   readTab_(ss, 'CPO').forEach(r => {
     if (!want.has(r.barcode)) return;
     (cpo[r.barcode] = cpo[r.barcode] || []).push({ date: r.date, tote: r.tote, src: r.src, ds: r.ds,
       missing: Number(r.missing) || 0, damage: Number(r.damage) || 0, excess: Number(r.excess) || 0 });
   });
-  const snap = buildSnapshot_(meta, readTab_(ss, 'Totes'), items, readTab_(ss, 'Pickers'), cpo);
+  const snap = buildSnapshot_(meta, readTab_(ss, 'Totes'), items, readTab_(ss, 'Pickers'), cpo, readTab_(ss, 'PS_Totes'), psItems);
   putSnapshot_(snap);
   return JSON.stringify(snap);
 }

@@ -108,6 +108,10 @@
   .fr input{width:22px;height:22px}
   .fr-id{font-weight:700;font-size:15px}
   .fr.ok{background:#f0fdf4}.fr.ok .fr-id{text-decoration:line-through;color:#6b7280}
+  .modes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .modes button{background:#fff;color:#111;border:2px solid #e5e7eb;padding:10px 14px;font-size:14px}
+  .modes button.on{background:var(--b);color:#fff;border-color:var(--b)}
+  .modes .cnt{background:#f1f5f9;color:#111}
   @media(max-width:900px){.ch-grid{grid-template-columns:1fr}}
   @media(max-width:700px){.grid,.stats{grid-template-columns:repeat(2,1fr)}}
 </style>
@@ -137,6 +141,7 @@
     <input id="s-key" type="password">
     <p><button id="s-save">حفظ</button></p>
   </section>
+  <div class="modes" id="modes"></div>
   <div id="view"></div>
 </main>
 
@@ -249,7 +254,20 @@ function index(snap) {
   const search = {};
   snap.totes.forEach(t => search[t.tote] = [t.tote, t.orders, t.staging_location, t.ds_name, t.ds_code,
     ...(items[t.tote] || []).map(i => i.barcode + ' ' + i.title)].join(' ').toUpperCase());
-  return { items, pickers, byBase, search };
+  const psItems = {}, psBy = {}, psSearch = {};
+  (snap.psItems || []).forEach(i => (psItems[i.tote] = psItems[i.tote] || []).push(i));
+  (snap.ps || []).forEach(t => { psBy[String(t.tote_base || '').toUpperCase()] = t; psBy[String(t.tote).toUpperCase()] = t;
+    psSearch[t.tote] = [t.tote, t.dropzone, t.picking_zone, t.ds_name, t.ds_code, t.suggested, t.job_nr, ...(psItems[t.tote] || []).map(i => i.barcode + ' ' + i.title)].join(' ').toUpperCase(); });
+  return { items, pickers, byBase, search, psItems, psBy, psSearch };
+}
+let mode = store.get('prs_mode') || 'pr';
+function renderModes() {
+  const h = location.hash;
+  const show = !h || h === '#' || h === '#ps';
+  $('modes').innerHTML = !cache || !show ? '' : `
+    <button class="${mode === 'pr' ? 'on' : ''}" data-m="pr">📦 Pending Release · في الاستيدج <span class="cnt">${cache.totes.length}</span></button>
+    <button class="${mode === 'ps' ? 'on' : ''}" data-m="ps">🧺 Pending Staging · لسه ماتعملهاش Stage <span class="cnt">${(cache.ps || []).length}</span></button>`;
+  document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { mode = b.dataset.m; store.set('prs_mode', mode); location.hash = mode === 'ps' ? 'ps' : ''; route(); });
 }
 async function loadList() {
   if (!cache) {
@@ -388,13 +406,99 @@ function renderList() {
   document.querySelectorAll('.tcard').forEach(c => c.onclick = () => { location.hash = 'tote=' + encodeURIComponent(c.dataset.t); });
 }
 
+// ---------- Pending Staging ----------
+let pf = { q: '', dz: '', ds: '', sort: 'age' };
+function renderPs() {
+  const all = cache.ps || [];
+  const dzs = [...new Set(all.map(t => t.dropzone || '—'))].sort();
+  const dss = [...new Set(all.map(t => t.ds_name || t.ds_code))].sort();
+  const q = pf.q.trim().toUpperCase();
+  const list = all.filter(t => (!q || idx.psSearch[t.tote].includes(q)) && (!pf.dz || (t.dropzone || '—') === pf.dz) && (!pf.ds || (t.ds_name || t.ds_code) === pf.ds));
+  list.sort(pf.sort === 'dz' ? (a, b) => String(a.dropzone).localeCompare(String(b.dropzone), 'en', { numeric: true })
+    : pf.sort === 'qty' ? (a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0)
+    : (a, b) => (Number(b.age_hours) || 0) - (Number(a.age_hours) || 0));
+  lastList = list.map(t => t.tote);
+  const AH = alertH();
+  const qty = list.reduce((x, t) => x + (Number(t.qty) || 0), 0);
+  const late = list.filter(t => (Number(t.age_hours) || 0) >= AH).length;
+  const byDz = {}; list.forEach(t => { const k = t.dropzone || '—'; byDz[k] = (byDz[k] || 0) + 1; });
+  const mx = Math.max(1, ...Object.values(byDz));
+  $('view').innerHTML = `
+    <div class="stats">
+      <div><span>توتات لسه ماتعملهاش Stage</span><b>${list.length}</b></div>
+      <div><span>قطع</span><b>${qty.toLocaleString('en')}</b></div>
+      <div><span>أماكن (Dropzone)</span><b>${Object.keys(byDz).length}</b></div>
+      <div><span>متأخرة ${AH} ساعة+</span><b style="color:var(--r)">${late}</b></div>
+    </div>
+    <section class="charts"><h4 style="margin:0 0 6px;font-size:13px">التوتات فين دلوقتي (دوس يفلتر)</h4>
+      ${Object.entries(byDz).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="hb ${pf.dz === k ? 'on' : ''}" data-dz="${esc(k)}" title="${esc(k)}: ${v} توت"><span class="hb-l ltr">${esc(k)}</span><span class="hb-t"><span class="hb-f" style="width:${Math.max(2, v / mx * 100)}%;background:#257de0"></span></span><span class="hb-v">${v}</span></div>`).join('')}
+    </section>
+    <div class="bar">
+      <input id="pq" placeholder="دور برقم التوت أو المكان أو الزون أو باركود/اسم صنف" value="${esc(pf.q)}">
+      <select id="pdz"><option value="">كل الأماكن</option>${dzs.map(l => `<option ${l === pf.dz ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <select id="pds"><option value="">كل الدارك ستورز</option>${dss.map(l => `<option ${l === pf.ds ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <select id="psort"><option value="age">الأقدم الأول</option><option value="dz" ${pf.sort === 'dz' ? 'selected' : ''}>حسب المكان</option><option value="qty" ${pf.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option></select>
+    </div>
+    <div class="bar"><button id="pfind" style="background:#0aac23">🔍 لقّي التوتات دي (${list.length})</button><button class="ghost" id="pxls">⬇ نزّل القايمة Excel</button></div>
+    <div class="list">${list.map(t => `
+      <div class="tcard ${(Number(t.age_hours) || 0) >= AH ? 'late' : ''}" data-t="${esc(t.tote)}">
+        <div class="id">${(Number(t.age_hours) || 0) >= AH ? '<span class="sicon" style="background:#dc3c3d">⚠</span>' : ''}${esc(t.tote)}</div>
+        <div class="row"><b class="ltr">📍 ${esc(t.dropzone || '—')}</b><span class="age ${ageCls(t.age_hours)}">${esc(t.age_hours)} ساعة</span></div>
+        <div class="row muted"><span>${esc(t.ds_name || t.ds_code)}</span><span>${esc(t.qty)} قطعة</span></div>
+        <div class="row muted"><span>يروح: ${esc(t.suggested || '—')}</span></div>
+      </div>`).join('') || '<p class="muted">مفيش توتات</p>'}</div>`;
+  $('pq').oninput = e => { pf.q = e.target.value; const p = e.target.selectionStart; renderPs(); const i = $('pq'); i.focus(); i.setSelectionRange(p, p); };
+  $('pdz').onchange = e => { pf.dz = e.target.value; renderPs(); };
+  $('pds').onchange = e => { pf.ds = e.target.value; renderPs(); };
+  $('psort').onchange = e => { pf.sort = e.target.value; renderPs(); };
+  document.querySelectorAll('[data-dz]').forEach(b => b.onclick = () => { pf.dz = pf.dz === b.dataset.dz ? '' : b.dataset.dz; renderPs(); });
+  document.querySelectorAll('.tcard').forEach(c => c.onclick = () => { location.hash = 'pstote=' + encodeURIComponent(c.dataset.t); });
+  $('pfind').onclick = () => { findSet = lastList.slice(); store.set('prs_find_set', JSON.stringify(findSet)); location.hash = 'find'; };
+  $('pxls').onclick = () => {
+    const H = ['التوت', 'مكانه دلوقتي', 'يروح لوكيشن', 'الدارك ستور', 'القطع', 'ساعات التأخير', 'معاد الشحن', 'الزون', 'البيكر', 'الشيفت', 'نزّله', 'نزّله امتى'];
+    const rows = list.map(t => { const pk = (cache.people || {})[uid(t.picker)] || {}, dr = (cache.people || {})[uid(t.dropped_by)] || {};
+      return [t.tote, t.dropzone, t.suggested, t.ds_name, t.qty, t.age_hours, fmt(t.target_shipped_at), t.picking_zone, pk.name || uid(t.picker), pk.shift || '', dr.name || uid(t.dropped_by), fmt(t.dropped_at)]; });
+    const csv = '\ufeff' + [H, ...rows].map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `pending-staging-${todayKey(0)}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  };
+}
+function renderPsTote(id) {
+  const U = String(id).toUpperCase();
+  const t = idx.psBy[U] || idx.psBy[U.replace(/_V\d+$/, '')];
+  if (!t) { $('view').innerHTML = `<button class="ghost back" onclick="location.hash='ps'">→ رجوع</button><p class="err">التوت ${esc(id)} مش في الـ Pending Staging دلوقتي (ممكن يكون اتعمله Stage).</p>`; return; }
+  const its = (idx.psItems[t.tote] || []).map(i => Object.assign({}, i, { cpo: (cache.cpo || {})[i.barcode] || null }));
+  const pk = dt(t.picked_at), dr = dt(t.dropped_at);
+  $('view').innerHTML = `
+    <button class="ghost back" onclick="location.hash='ps'">→ رجوع لـ Pending Staging</button>
+    <div class="grid">
+      <div><span>التوت</span><b>${esc(t.tote)}</b></div>
+      <div><span>مكانه دلوقتي</span><b class="ltr" style="font-size:16px">📍 ${esc(t.dropzone || '—')}</b></div>
+      <div><span>يروح لوكيشن</span><b>${esc(t.suggested || '—')}</b></div>
+      <div><span>الدارك ستور</span><b>${esc(t.ds_name || '')} (${esc(t.ds_code)})</b></div>
+      <div><span>الأصناف / القطع</span><b>${esc(t.sku_count)} / ${esc(t.qty)}</b></div>
+      <div><span>ساعات التأخير</span><b class="age ${ageCls(t.age_hours)}">${esc(t.age_hours)}</b></div>
+      <div><span>معاد الشحن</span><b>${fmt(t.target_shipped_at)}</b></div>
+      <div><span>الزون</span><b>${esc(t.picking_zone)}</b></div>
+    </div>
+    <section><h3>البيكر</h3><div class="person">${who(t.picker)}<div class="when">${pk ? `${pk.day} ${pk.date} · الساعة ${pk.time}` : ''} <span class="muted">· ${esc(t.job_nr)}</span></div></div></section>
+    <section><h3>اللي نزّله في الـ Dropzone</h3><div class="person">${who(t.dropped_by)}<div class="when">${dr ? `يوم <b>${dr.day} ${dr.date}</b> الساعة <b>${dr.time}</b>` : ''}</div></div></section>
+    <section><h3>اللي جوه التوت (${its.length} صنف)</h3>
+      ${its.length ? `<div class="items">${its.map(i => `
+        <div class="item">
+          <div class="img">${i.image_key ? `<img loading="lazy" src="${IMG + esc(i.image_key)}.jpg" alt="">` : ''}<span class="q">${esc(i.qty)}</span></div>
+          <div class="info"><div class="title">${esc(i.title)}</div><div>الكمية: <b>${esc(i.qty)}</b></div><div class="muted">باركود: ${esc(i.barcode)}</div><div style="margin-top:6px">${cpoHtml(i.cpo)}</div></div>
+        </div>`).join('')}</div>` : '<p class="muted">التوت فاضي</p>'}
+    </section>`;
+  window.scrollTo(0, 0);
+}
+
 // ---------- لقّي التوتات ----------
 let findSet = (() => { try { return JSON.parse(store.get('prs_find_set') || '[]'); } catch (e) { return []; } })();
 const foundGet = () => { try { const o = JSON.parse(store.get('prs_found') || '{}'); return o.day === todayKey(0) ? o.t : {}; } catch (e) { return {}; } };
 const foundSet = t => store.set('prs_found', JSON.stringify({ day: todayKey(0), t }));
 const locNum = l => { const m = String(l).match(/(\d+)\s*$/); return m ? +m[1] : 9999; };
 function renderFind(msg) {
-  const byTote = {}; cache.totes.forEach(t => byTote[t.tote] = t);
+  const byTote = {}; cache.totes.forEach(t => byTote[t.tote] = t); (cache.ps || []).forEach(t => byTote[t.tote] = Object.assign({ staging_location: t.dropzone || '—' }, t));
   const list = findSet.map(k => byTote[k]).filter(Boolean);
   const gone = findSet.length - list.length;
   const found = foundGet();
@@ -414,7 +518,7 @@ function renderFind(msg) {
         <span class="fr-id ltr">${esc(t.tote)}</span>
         <span>${esc(t.qty || '—')} قطعة</span>
         <span class="age ${ageCls(t.age_hours)}">${esc(t.age_hours)} س</span>
-        <a href="#tote=${encodeURIComponent(t.tote)}" class="muted" onclick="event.stopPropagation()">تفاصيل</a>
+        <a href="#${t.dropzone !== undefined ? 'pstote' : 'tote'}=${encodeURIComponent(t.tote)}" class="muted" onclick="event.stopPropagation()">تفاصيل</a>
       </label>`).join('')}
     </div>`;
   }).join('');
@@ -438,7 +542,7 @@ function renderFind(msg) {
     const t = list.find(x => x.tote.toUpperCase() === raw || x.tote.toUpperCase().replace(/_V\d+$/, '') === b);
     let m;
     if (t) { mark(t.tote, true); m = `<div class="smsg good">✓ ${esc(t.tote)} · مكانه <b>${esc(t.staging_location)}</b> · ${esc(t.qty)} قطعة</div>`; }
-    else { const o = idx.byBase[b] || idx.byBase[raw]; m = o ? `<div class="smsg warn">⚠ ${esc(o.tote)} مش من القايمة دي · مكانه <b>${esc(o.staging_location)}</b> (${esc(o.ds_name || o.ds_code)})</div>` : `<div class="smsg bad">✗ ${esc(raw)} مش موجود في الـ Pending Release</div>`; }
+    else { const o0 = idx.byBase[b] || idx.byBase[raw] || idx.psBy[b] || idx.psBy[raw]; const o = o0 && o0.dropzone !== undefined ? Object.assign({ staging_location: o0.dropzone }, o0) : o0; m = o ? `<div class="smsg warn">⚠ ${esc(o.tote)} مش من القايمة دي · مكانه <b>${esc(o.staging_location)}</b> (${esc(o.ds_name || o.ds_code)})</div>` : `<div class="smsg bad">✗ ${esc(raw)} مش موجود في الـ Pending Release</div>`; }
     renderFind(m);
     setTimeout(() => { const i = $('scan'); if (i) i.focus(); }, 0);
   };
@@ -578,12 +682,12 @@ function multiSearch() {
   if (!codes.length) { $('mout').innerHTML = ''; return; }
   const want = new Set(codes);
   const byTote = {}, byCode = {};
-  cache.items.forEach(i => {
+  cache.items.concat(cache.psItems || []).forEach(i => {
     if (!want.has(i.barcode)) return;
     (byTote[i.tote] = byTote[i.tote] || []).push(i);
     (byCode[i.barcode] = byCode[i.barcode] || []).push(i);
   });
-  const toteOf = {}; cache.totes.forEach(t => toteOf[t.tote] = t);
+  const toteOf = {}; cache.totes.forEach(t => toteOf[t.tote] = t); (cache.ps || []).forEach(t => toteOf[t.tote] = Object.assign({ staging_location: '🧺 ' + (t.dropzone || '') }, t));
   const ranked = Object.keys(byTote).map(t => ({ t: toteOf[t] || { tote: t }, its: byTote[t], n: new Set(byTote[t].map(i => i.barcode)).size }))
     .sort((a, b) => b.n - a.n || (Number(b.t.age_hours) || 0) - (Number(a.t.age_hours) || 0));
   const missing = codes.filter(c => !byCode[c]);
@@ -620,21 +724,27 @@ function multiSearch() {
     </section>
     <h3 style="margin:18px 4px 8px;font-size:15px">كل باركود لوحده (${codes.length})${missing.length ? ` · <span style="color:var(--r)">${missing.length} مش موجود</span>` : ''}</h3>
     ${cards}`;
-  document.querySelectorAll('#mout tr.click').forEach(r => r.onclick = () => { location.hash = 'tote=' + encodeURIComponent(r.dataset.t); });
+  document.querySelectorAll('#mout tr.click').forEach(r => r.onclick = () => { location.hash = (idx.psBy[String(r.dataset.t).toUpperCase()] && !idx.byBase[String(r.dataset.t).toUpperCase()] ? 'pstote=' : 'tote=') + encodeURIComponent(r.dataset.t); });
 }
 
 async function route() {
   const m = location.hash.match(/tote=([^&]+)/);
+  const mp = location.hash.match(/pstote=([^&]+)/);
   try {
     if (!cache) $('view').innerHTML = '<div class="spin">بحمّل التوتات…</div>';
     await loadList();
-    if (m) renderTote(decodeURIComponent(m[1]));
+    if (location.hash === '#ps') mode = 'ps'; else if (!location.hash || location.hash === '#') mode = 'pr';
+    renderModes();
+    if (mp) renderPsTote(decodeURIComponent(mp[1]));
+    else if (m) renderTote(decodeURIComponent(m[1]));
+    else if (location.hash === '#ps') renderPs();
     else if (location.hash === '#multi') renderMulti();
     else if (location.hash === '#find') renderFind();
     else renderList();
   } catch (e) { $('view').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 window.addEventListener('hashchange', route);
+if (!location.hash && store.get('prs_mode') === 'ps') location.hash = 'ps';
 setEvery(Number(store.get('prs_every') || 5));
 route();
 </script>

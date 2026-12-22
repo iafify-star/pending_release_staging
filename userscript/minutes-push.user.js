@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Minutes - ارفع توتات الاستيدج للموقع
 // @namespace    noon-minutes-pending-release-staging
-// @version      1.4
+// @version      1.5
 // @description  زرار في Minutes بيسحب توتات Pending Release Staging (الـ AMB بس) من DC Universe، ويجيب محتوياتها والصور والبيكرز من Minutes، ويرفعها للموقع
 // @match        https://minutes-central-warehouse.noon.team/*
 // @grant        GM_xmlhttpRequest
@@ -72,6 +72,11 @@
 
   async function collect(say) {
     const today = new Date();
+    // Pending Staging (لسه ماتعملهاش Stage) من Minutes، بتتسحب مع بعض
+    const psP = post('pending-staging-view', {
+      dataDateFrom: ymd(addDays(today, -LOOKBACK_DAYS)), dataDateTo: ymd(today),
+      warehouses: WAREHOUSES, numberOfRows: 5000, offset: 0
+    }).then(j => j.data || []).catch(() => []);
     const pending = await pendingRelease(say);
     const wanted = Object.keys(pending);
     say(`لقيت ${wanted.length} توت AMB. بجيب لوكيشنات الاستيدج من Minutes…`);
@@ -118,6 +123,8 @@
     // البيكرز: جوبات البيك في أيام الـ staging (واليوم اللي قبله)
     const days = new Set();
     totes.forEach(t => { const d = new Date(t.staged_at || t.shipment_cutoff || today); days.add(ymd(d)); days.add(ymd(addDays(d, -1))); });
+    const psRows = await psP;
+    psRows.forEach(x => { const d = new Date(x.dropped_at || today); days.add(ymd(d)); days.add(ymd(addDays(d, -1))); });
     const dayList = [...days].sort();
     const jobs = [];
     let dd = 0;
@@ -150,7 +157,25 @@
         });
       });
     });
-    return { totes, items, pickers };
+
+    // Pending Staging
+    const jobByNr = {}; jobs.forEach(j => jobByNr[j.picking_job_nr] = j);
+    const psTotes = [], psItems = [];
+    psRows.forEach(x => {
+      const tote = x.tote_version_code || x.tote_code;
+      const j = jobByNr[x.picking_job_nr] || {};
+      psTotes.push({
+        tote, tote_base: base(tote), ds_code: x.destination_darkstore_partner_code, ds_name: x.destination_darkstore_name,
+        source_wh: x.source_warehouse_partner_code, dropzone: x.current_dropzone_location || '', picking_zone: x.picking_zone || '',
+        job_nr: x.picking_job_nr || '', picker: j.picker || '', picked_at: j.created_at || '', dropped_by: x.dropped_by || '',
+        dropped_at: x.dropped_at || '', age_hours: x.age_hours, qty: x.qty, target_shipped_at: x.target_shipped_at || x.min_target_shipped_at || '',
+        suggested: (x.suggested_staging_locations || []).join(', '), sku_count: (x.container_contents || []).length
+      });
+      (x.container_contents || []).forEach(i => psItems.push({
+        tote, sku: i.sku, title: i.title, barcode: i.pbarcode_canonical, qty: i.qty, image_key: (i.image_keys || [])[0] || ''
+      }));
+    });
+    return { totes, items, pickers, psTotes, psItems };
   }
 
   function send(payload) {
@@ -202,7 +227,7 @@
       const r = await send(Object.assign({ key: ACCESS_KEY, pushedAt: new Date().toISOString(), pushedBy: 'Minutes' }, data));
       const t = new Date(); const hh = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
       clearInterval(tk);
-      say(r.ok ? `✅ اترفع ${r.totes} توت و ${r.items} صنف (${hh}) · ${Math.round((Date.now() - t0) / 1000)} ث` : '❌ ' + (r.error || 'حصل خطأ'));
+      say(r.ok ? `✅ اترفع ${r.totes} توت + ${r.ps || 0} Pending Staging و ${r.items} صنف (${hh}) · ${Math.round((Date.now() - t0) / 1000)} ث` : '❌ ' + (r.error || 'حصل خطأ'));
     } catch (e) { clearInterval(tk); say('❌ ' + e.message); }
     running = false; btn.disabled = false;
   }
