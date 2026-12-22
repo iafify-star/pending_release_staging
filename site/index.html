@@ -58,6 +58,18 @@
   #settings label{display:block;margin:8px 0 4px;font-size:13px}
   #settings input{width:100%}
   .spin{padding:30px;text-align:center;color:var(--m)}
+  .bc{background:#fff;border-radius:12px;margin:0 0 14px;border:1px solid #e5e7eb;border-right:5px solid var(--b);overflow:hidden}
+  .bc-miss{border-right-color:var(--r)}
+  .bc-head{display:flex;gap:12px;align-items:center;padding:12px;background:#f8fafc;border-bottom:1px solid #e5e7eb}
+  .bc-n{width:28px;height:28px;flex:none;border-radius:50%;background:var(--b);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+  .bc-miss .bc-n{background:var(--r)}
+  .bc-sum{text-align:center;font-size:12px;color:var(--m);line-height:1.6}.bc-sum b{color:#111;font-size:15px}
+  .img.sm{width:56px;height:56px}
+  .tt{width:100%;border-collapse:collapse;font-size:13px;margin:0}
+  .tt th{background:#f1f5f9;color:var(--m);font-weight:600;padding:8px;border:0;border-bottom:1px solid #e5e7eb;text-align:right}
+  .tt td{padding:8px;border:0;border-bottom:1px solid #f1f5f9;text-align:right}
+  .tt tr.click{cursor:pointer}.tt tr.click:hover td{background:#eef4ff}
+  .ltr{direction:ltr;text-align:right}
   @media(max-width:700px){.grid,.stats{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -361,26 +373,40 @@ function multiSearch() {
   const ranked = Object.keys(byTote).map(t => ({ t: toteOf[t] || { tote: t }, its: byTote[t], n: new Set(byTote[t].map(i => i.barcode)).size }))
     .sort((a, b) => b.n - a.n || (Number(b.t.age_hours) || 0) - (Number(a.t.age_hours) || 0));
   const missing = codes.filter(c => !byCode[c]);
-  const toteCard = r => `
-    <div class="tcard" data-t="${esc(r.t.tote)}">
-      <div class="id">${esc(r.t.tote)}</div>
-      <div class="row"><b>${r.n} من ${codes.length} باركود</b><span class="age ${ageCls(r.t.age_hours)}">${esc(r.t.age_hours)} ساعة</span></div>
-      <div class="row muted"><span>${esc(r.t.staging_location || '')}</span><span>${esc(r.t.ds_name || r.t.ds_code || '')}</span></div>
-      <div class="muted" style="margin-top:6px">${r.its.map(i => `${esc(i.barcode)} · ${esc(i.title)} · <b>${esc(i.qty)}</b>`).join('<br>')}</div>
-    </div>`;
-  const perCode = codes.filter(c => byCode[c]).map(c => {
+  const ageTd = h => `<span class="age ${ageCls(h)}">${esc(h)} س</span>`;
+  const rankRows = ranked.map((r, k) => `
+      <tr class="click" data-t="${esc(r.t.tote)}">
+        <td>${k + 1}</td><td class="ltr"><b>${esc(r.t.tote)}</b></td><td>${esc(r.t.staging_location || '')}</td>
+        <td>${esc(r.t.ds_name || r.t.ds_code || '')}</td><td><b>${r.n}</b> / ${codes.length}</td><td>${ageTd(r.t.age_hours)}</td>
+      </tr>`).join('');
+  const cards = codes.map((c, k) => {
     const its = byCode[c];
-    return `<div class="person"><b>${esc(c)}</b> · ${esc(its[0].title)}
-      <div class="muted">${its.map(i => { const t = toteOf[i.tote] || {}; return `<a href="#tote=${encodeURIComponent(i.tote)}">${esc(i.tote)}</a> (${esc(t.staging_location || '')} · ${esc(i.qty)} قطعة)`; }).join(' · ')}</div></div>`;
+    if (!its) return `
+      <div class="bc bc-miss">
+        <div class="bc-head"><span class="bc-n">${k + 1}</span><div><div class="ltr"><b>${esc(c)}</b></div><div class="err" style="margin:0">مش موجود في أي توت</div></div></div>
+      </div>`;
+    const it = its[0], total = its.reduce((x, i) => x + (Number(i.qty) || 0), 0);
+    const rows = its.map(i => { const t = toteOf[i.tote] || {}; return `
+        <tr class="click" data-t="${esc(i.tote)}"><td class="ltr"><b>${esc(i.tote)}</b></td><td>${esc(t.staging_location || '')}</td>
+        <td>${esc(t.ds_name || t.ds_code || '')}</td><td><b>${esc(i.qty)}</b></td><td>${ageTd(t.age_hours)}</td></tr>`; }).join('');
+    return `
+      <div class="bc">
+        <div class="bc-head">
+          <span class="bc-n">${k + 1}</span>
+          <div class="img sm">${it.image_key ? `<img loading="lazy" src="${IMG + esc(it.image_key)}.jpg" alt="">` : ''}</div>
+          <div style="flex:1;min-width:0"><div class="title">${esc(it.title)}</div><div class="muted ltr">${esc(c)}</div></div>
+          <div class="bc-sum"><b>${its.length}</b> توت<br><b>${total}</b> قطعة</div>
+        </div>
+        <table class="tt"><tr><th>التوت</th><th>اللوكيشن</th><th>الدارك ستور</th><th>الكمية</th><th>التأخير</th></tr>${rows}</table>
+      </div>`;
   }).join('');
   $('mout').innerHTML = `
     <section><h3>التوتات الأقرب (${ranked.length})</h3>
-      ${ranked.length ? `<div class="list">${ranked.map(toteCard).join('')}</div>` : '<p class="muted">مفيش ولا توت فيه الباركودات دي</p>'}
+      ${ranked.length ? `<table class="tt"><tr><th>#</th><th>التوت</th><th>اللوكيشن</th><th>الدارك ستور</th><th>باركودات</th><th>التأخير</th></tr>${rankRows}</table>` : '<p class="muted">مفيش ولا توت فيه الباركودات دي</p>'}
     </section>
-    <section><h3>كل باركود في أنهي توت</h3>${perCode || '<p class="muted">—</p>'}
-      ${missing.length ? `<p class="err">مش موجودين في أي توت: ${missing.map(esc).join('، ')}</p>` : ''}
-    </section>`;
-  document.querySelectorAll('#mout .tcard').forEach(c => c.onclick = () => { location.hash = 'tote=' + encodeURIComponent(c.dataset.t); });
+    <h3 style="margin:18px 4px 8px;font-size:15px">كل باركود لوحده (${codes.length})${missing.length ? ` · <span style="color:var(--r)">${missing.length} مش موجود</span>` : ''}</h3>
+    ${cards}`;
+  document.querySelectorAll('#mout tr.click').forEach(r => r.onclick = () => { location.hash = 'tote=' + encodeURIComponent(r.dataset.t); });
 }
 
 async function route() {
