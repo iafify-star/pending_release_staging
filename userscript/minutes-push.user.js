@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Minutes - ارفع توتات الاستيدج للموقع
 // @namespace    noon-minutes-pending-release-staging
-// @version      1.3
+// @version      1.4
 // @description  زرار في Minutes بيسحب توتات Pending Release Staging (الـ AMB بس) من DC Universe، ويجيب محتوياتها والصور والبيكرز من Minutes، ويرفعها للموقع
 // @match        https://minutes-central-warehouse.noon.team/*
 // @grant        GM_xmlhttpRequest
@@ -194,13 +194,16 @@
     if (running) return;
     if (!APPS_SCRIPT_URL) { say('حط APPS_SCRIPT_URL في أول السكريبت'); return; }
     running = true; btn.disabled = true;
+    let tk = null;
     try {
       const data = await collect(say);
-      say(`برفع ${data.totes.length} توت و ${data.items.length} صنف…`);
+      const t0 = Date.now();
+      tk = setInterval(() => say(`برفع ${data.totes.length} توت و ${data.items.length} صنف… ${Math.round((Date.now() - t0) / 1000)} ث`), 1000);
       const r = await send(Object.assign({ key: ACCESS_KEY, pushedAt: new Date().toISOString(), pushedBy: 'Minutes' }, data));
       const t = new Date(); const hh = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
-      say(r.ok ? `✅ اترفع ${r.totes} توت و ${r.items} صنف (${hh})` : '❌ ' + (r.error || 'حصل خطأ'));
-    } catch (e) { say('❌ ' + e.message); }
+      clearInterval(tk);
+      say(r.ok ? `✅ اترفع ${r.totes} توت و ${r.items} صنف (${hh}) · ${Math.round((Date.now() - t0) / 1000)} ث` : '❌ ' + (r.error || 'حصل خطأ'));
+    } catch (e) { clearInterval(tk); say('❌ ' + e.message); }
     running = false; btn.disabled = false;
   }
   btn.onclick = run;

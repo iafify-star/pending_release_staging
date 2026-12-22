@@ -170,41 +170,45 @@ function attendance_() {
 }
 
 // ---------- شيت الـ CPO ----------
-// النتايج بتتحفظ في تاب CPO. بندور في الشيت الكبير على الباركودات الجديدة بس،
-// ولو شيت الـ CPO اتحدّث (عدد صفوفه اتغير) بنبدأ من الأول.
+// النتايج بتتحفظ في تاب CPO. شيت الـ CPO بيتضافله صفوف جديدة تحت كل يوم، فبنقرا الصفوف الجديدة بس
+// للأصناف اللي بنتابعها، وبندور في الشيت كله على الأصناف الجديدة بس. لو الشيت قصر (اتعمل من الأول) بنبدأ من الصفر.
 function cpoFor_(ss, barcodes) {
   const props = PropertiesService.getScriptProperties();
   const src = SpreadsheetApp.openById(CFG.CPO_ID).getSheetByName(CFG.CPO_TAB);
   const last = src.getLastRow();
   const cpoTab = ss.getSheetByName('CPO') || ss.insertSheet('CPO');
   const chkTab = ss.getSheetByName('CPO_checked') || ss.insertSheet('CPO_checked');
+  let done = Number(props.getProperty('cpo_last_row') || 0);
 
-  if (String(last) !== props.getProperty('cpo_last_row') || cpoTab.getLastRow() < 1) {
+  if (last < done || cpoTab.getLastRow() < 1 || chkTab.getLastRow() < 1) {
     cpoTab.clearContents(); chkTab.clearContents();
     cpoTab.getRange(1, 1, 1, CPO_COLS.length).setValues([CPO_COLS]);
     chkTab.getRange(1, 1).setValue('barcode');
-    props.setProperty('cpo_last_row', String(last));
+    done = 1;
   }
   const checked = new Set(chkTab.getLastRow() > 1 ? chkTab.getRange(2, 1, chkTab.getLastRow() - 1, 1).getDisplayValues().map(r => r[0]) : []);
-  const fresh = barcodes.filter(b => b && !checked.has(b));
+  const fresh = [...new Set(barcodes.filter(b => b && !checked.has(b)))];
+  const add = [];
 
+  // 1) الصفوف الجديدة في شيت الـ CPO، للأصناف اللي بنتابعها
+  if (last > done && checked.size && done > 1) {
+    const n = last - done;
+    const col = src.getRange(done + 1, 8, n, 1).getDisplayValues();
+    const hits = [];
+    for (let i = 0; i < n; i++) if (checked.has(col[i][0])) hits.push(done + 1 + i);
+    add.push(...fetchRows_(src, hits));
+  }
+  // 2) الأصناف الجديدة: ندور عليها في الشيت كله
   if (fresh.length && last > 1) {
     const want = new Set(fresh);
-    const col = src.getRange(2, 8, last - 1, 1).getDisplayValues(); // H = pbarcode_canonical
+    const col = src.getRange(2, 8, last - 1, 1).getDisplayValues();
     const hits = [];
-    for (let i = 0; i < col.length; i++) if (want.has(col[i][0])) hits.push(i);
-    let rows = [];
-    if (hits.length > 60) {
-      const lo = hits[0], hi = hits[hits.length - 1];
-      const block = src.getRange(2 + lo, 1, hi - lo + 1, 14).getDisplayValues();
-      rows = hits.map(i => block[i - lo]);
-    } else {
-      rows = hits.map(i => src.getRange(2 + i, 1, 1, 14).getDisplayValues()[0]);
-    }
-    const add = rows.map(v => [v[7], v[2], v[1], v[4], v[5], Number(v[11]) || 0, Number(v[12]) || 0, Number(v[13]) || 0].map(String));
-    if (add.length) cpoTab.getRange(cpoTab.getLastRow() + 1, 1, add.length, CPO_COLS.length).setNumberFormat('@').setValues(add);
+    for (let i = 0; i < col.length; i++) if (want.has(col[i][0])) hits.push(2 + i);
+    add.push(...fetchRows_(src, hits));
     chkTab.getRange(chkTab.getLastRow() + 1, 1, fresh.length, 1).setNumberFormat('@').setValues(fresh.map(b => [b]));
   }
+  if (add.length) cpoTab.getRange(cpoTab.getLastRow() + 1, 1, add.length, CPO_COLS.length).setNumberFormat('@').setValues(add);
+  props.setProperty('cpo_last_row', String(last));
 
   const want = new Set(barcodes);
   const out = {};
@@ -216,6 +220,20 @@ function cpoFor_(ss, barcodes) {
     });
   });
   return out;
+}
+
+// بيقرا صفوف معينة من شيت الـ CPO (A:N) بأقل عدد قرايات
+function fetchRows_(src, rows) {
+  if (!rows.length) return [];
+  let vals;
+  if (rows.length <= 25) {
+    vals = rows.map(r => src.getRange(r, 1, 1, 14).getDisplayValues()[0]);
+  } else {
+    const lo = rows[0], hi = rows[rows.length - 1];
+    const block = src.getRange(lo, 1, hi - lo + 1, 14).getDisplayValues();
+    vals = rows.map(r => block[r - lo]);
+  }
+  return vals.map(v => [v[7], v[2], v[1], v[4], v[5], Number(v[11]) || 0, Number(v[12]) || 0, Number(v[13]) || 0].map(String));
 }
 
 // شغّلها من المحرر لو عايز تبني اللقطة من الشيت من غير رفع جديد
