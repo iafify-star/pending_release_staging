@@ -407,13 +407,14 @@ function renderList() {
 }
 
 // ---------- Pending Staging ----------
-let pf = { q: '', dz: '', ds: '', sort: 'age', maxq: '' };
+let pf = { q: '', dz: '', ds: '', sort: 'age', maxq: '', dfield: 'dropped_at', from: '', to: '' };
 function renderPs() {
   const all = cache.ps || [];
   const dzs = [...new Set(all.map(t => t.dropzone || '—'))].sort();
   const dss = [...new Set(all.map(t => t.ds_name || t.ds_code))].sort();
   const q = pf.q.trim().toUpperCase();
-  const list = all.filter(t => (!q || idx.psSearch[t.tote].includes(q)) && (!pf.dz || (t.dropzone || '—') === pf.dz) && (!pf.ds || (t.ds_name || t.ds_code) === pf.ds) && (pf.maxq === '' || (Number(t.qty) || 0) <= Number(pf.maxq)));
+  const list = all.filter(t => (!q || idx.psSearch[t.tote].includes(q)) && (!pf.dz || (t.dropzone || '—') === pf.dz) && (!pf.ds || (t.ds_name || t.ds_code) === pf.ds) && (pf.maxq === '' || (Number(t.qty) || 0) <= Number(pf.maxq))
+    && (!pf.from && !pf.to || (k => k && (!pf.from || k >= pf.from) && (!pf.to || k <= pf.to))(dkey(t[pf.dfield]))));
   list.sort(pf.sort === 'dz' ? (a, b) => String(a.dropzone).localeCompare(String(b.dropzone), 'en', { numeric: true })
     : pf.sort === 'qty' ? (a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0)
     : pf.sort === 'qtyAsc' ? (a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0)
@@ -441,6 +442,18 @@ function renderPs() {
       <select id="psort"><option value="age">الأقدم الأول</option><option value="dz" ${pf.sort === 'dz' ? 'selected' : ''}>حسب المكان</option><option value="qty" ${pf.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option><option value="qtyAsc" ${pf.sort === 'qtyAsc' ? 'selected' : ''}>الأقل قطع</option></select>
       <label class="muted" style="display:flex;gap:4px;align-items:center">الكمية لحد <input id="pmaxq" type="number" min="0" inputmode="numeric" value="${esc(pf.maxq)}" placeholder="كله" style="width:80px;flex:none;min-width:0;padding:7px"> قطعة</label>
     </div>
+    <div class="bar dates">
+      <select id="pdf">
+        <option value="dropped_at" ${pf.dfield === 'dropped_at' ? 'selected' : ''}>يوم النزول في الـ Dropzone</option>
+        <option value="target_shipped_at" ${pf.dfield === 'target_shipped_at' ? 'selected' : ''}>معاد الشحن</option>
+        <option value="picked_at" ${pf.dfield === 'picked_at' ? 'selected' : ''}>يوم البيك</option>
+      </select>
+      <label class="muted">من <input type="date" id="pfrom" value="${pf.from}"></label>
+      <label class="muted">إلى <input type="date" id="pto" value="${pf.to}"></label>
+      <button class="ghost" id="pToday">النهارده</button>
+      <button class="ghost" id="pYday">امبارح</button>
+      <button class="ghost" id="pAll">كل الأيام</button>
+    </div>
     <div class="bar"><button id="pfind" style="background:#0aac23">🔍 لقّي التوتات دي (${list.length})</button><button class="ghost" id="pxls">⬇ نزّل القايمة Excel</button></div>
     <div class="list">${list.map(t => `
       <div class="tcard ${(Number(t.age_hours) || 0) >= AH ? 'late' : ''}" data-t="${esc(t.tote)}">
@@ -453,6 +466,12 @@ function renderPs() {
   $('pdz').onchange = e => { pf.dz = e.target.value; renderPs(); };
   $('pds').onchange = e => { pf.ds = e.target.value; renderPs(); };
   $('psort').onchange = e => { pf.sort = e.target.value; renderPs(); };
+  $('pdf').onchange = e => { pf.dfield = e.target.value; renderPs(); };
+  $('pfrom').onchange = e => { pf.from = e.target.value; renderPs(); };
+  $('pto').onchange = e => { pf.to = e.target.value; renderPs(); };
+  $('pToday').onclick = () => { pf.from = pf.to = todayKey(0); renderPs(); };
+  $('pYday').onclick = () => { pf.from = pf.to = todayKey(-1); renderPs(); };
+  $('pAll').onclick = () => { pf.from = pf.to = ''; renderPs(); };
   $('pmaxq').oninput = e => { pf.maxq = e.target.value.trim(); renderPs(); const i = $('pmaxq'); i.focus(); };
   document.querySelectorAll('[data-dz]').forEach(b => b.onclick = () => { pf.dz = pf.dz === b.dataset.dz ? '' : b.dataset.dz; renderPs(); });
   document.querySelectorAll('.tcard').forEach(c => c.onclick = () => { location.hash = 'pstote=' + encodeURIComponent(c.dataset.t); });
