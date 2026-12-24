@@ -407,15 +407,16 @@ function renderList() {
 }
 
 // ---------- Pending Staging ----------
-let pf = { q: '', dz: '', ds: '', sort: 'age' };
+let pf = { q: '', dz: '', ds: '', sort: 'age', maxq: '' };
 function renderPs() {
   const all = cache.ps || [];
   const dzs = [...new Set(all.map(t => t.dropzone || '—'))].sort();
   const dss = [...new Set(all.map(t => t.ds_name || t.ds_code))].sort();
   const q = pf.q.trim().toUpperCase();
-  const list = all.filter(t => (!q || idx.psSearch[t.tote].includes(q)) && (!pf.dz || (t.dropzone || '—') === pf.dz) && (!pf.ds || (t.ds_name || t.ds_code) === pf.ds));
+  const list = all.filter(t => (!q || idx.psSearch[t.tote].includes(q)) && (!pf.dz || (t.dropzone || '—') === pf.dz) && (!pf.ds || (t.ds_name || t.ds_code) === pf.ds) && (pf.maxq === '' || (Number(t.qty) || 0) <= Number(pf.maxq)));
   list.sort(pf.sort === 'dz' ? (a, b) => String(a.dropzone).localeCompare(String(b.dropzone), 'en', { numeric: true })
     : pf.sort === 'qty' ? (a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0)
+    : pf.sort === 'qtyAsc' ? (a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0)
     : (a, b) => (Number(b.age_hours) || 0) - (Number(a.age_hours) || 0));
   lastList = list.map(t => t.tote);
   const AH = alertH();
@@ -437,7 +438,8 @@ function renderPs() {
       <input id="pq" placeholder="دور برقم التوت أو المكان أو الزون أو باركود/اسم صنف" value="${esc(pf.q)}">
       <select id="pdz"><option value="">كل الأماكن</option>${dzs.map(l => `<option ${l === pf.dz ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <select id="pds"><option value="">كل الدارك ستورز</option>${dss.map(l => `<option ${l === pf.ds ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-      <select id="psort"><option value="age">الأقدم الأول</option><option value="dz" ${pf.sort === 'dz' ? 'selected' : ''}>حسب المكان</option><option value="qty" ${pf.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option></select>
+      <select id="psort"><option value="age">الأقدم الأول</option><option value="dz" ${pf.sort === 'dz' ? 'selected' : ''}>حسب المكان</option><option value="qty" ${pf.sort === 'qty' ? 'selected' : ''}>الأكتر قطع</option><option value="qtyAsc" ${pf.sort === 'qtyAsc' ? 'selected' : ''}>الأقل قطع</option></select>
+      <label class="muted" style="display:flex;gap:4px;align-items:center">الكمية لحد <input id="pmaxq" type="number" min="0" inputmode="numeric" value="${esc(pf.maxq)}" placeholder="كله" style="width:80px;flex:none;min-width:0;padding:7px"> قطعة</label>
     </div>
     <div class="bar"><button id="pfind" style="background:#0aac23">🔍 لقّي التوتات دي (${list.length})</button><button class="ghost" id="pxls">⬇ نزّل القايمة Excel</button></div>
     <div class="list">${list.map(t => `
@@ -451,6 +453,7 @@ function renderPs() {
   $('pdz').onchange = e => { pf.dz = e.target.value; renderPs(); };
   $('pds').onchange = e => { pf.ds = e.target.value; renderPs(); };
   $('psort').onchange = e => { pf.sort = e.target.value; renderPs(); };
+  $('pmaxq').oninput = e => { pf.maxq = e.target.value.trim(); renderPs(); const i = $('pmaxq'); i.focus(); };
   document.querySelectorAll('[data-dz]').forEach(b => b.onclick = () => { pf.dz = pf.dz === b.dataset.dz ? '' : b.dataset.dz; renderPs(); });
   document.querySelectorAll('.tcard').forEach(c => c.onclick = () => { location.hash = 'pstote=' + encodeURIComponent(c.dataset.t); });
   $('pfind').onclick = () => { findSet = lastList.slice(); store.set('prs_find_set', JSON.stringify(findSet)); location.hash = 'find'; };
