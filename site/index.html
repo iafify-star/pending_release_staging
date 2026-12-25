@@ -763,7 +763,17 @@ async function route() {
     else if (location.hash === '#multi') renderMulti();
     else if (location.hash === '#find') renderFind();
     else renderList();
-  } catch (e) { $('view').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  } catch (e) {
+    const u = cfg().url + '?action=ping';
+    $('view').innerHTML = `<section><p class="err" style="margin-top:0">${esc(e.message)}</p>
+      <p>على الموبيل لازم المتصفح يكون عامل لوجين بإيميل الشغل <b>(@noon.com)</b>:</p>
+      <ol style="line-height:1.9;margin:0 0 10px;padding-inline-start:20px">
+        <li>دوس الزرار ده واعمل لوجين بإيميل noon لو طلب منك.</li>
+        <li>لو ظهرلك كلام فيه <b dir="ltr">"ok":true</b> يبقى تمام، ارجع هنا ودوس "جرّب تاني".</li>
+        <li>لو موبايلك فيه أكتر من حساب Google، خلي حساب noon هو الأساسي في المتصفح، أو افتح الموقع في متصفح تاني عامل فيه لوجين بإيميل noon بس.</li>
+      </ol>
+      <p><a href="${esc(u)}" target="_blank" rel="noopener"><button>🔐 اعمل لوجين بإيميل noon</button></a> <button class="ghost" onclick="location.reload()">↻ جرّب تاني</button></p></section>`;
+  }
 }
 window.addEventListener('hashchange', route);
 if (!location.hash && store.get('prs_mode') === 'ps') location.hash = 'ps';
