@@ -39,7 +39,7 @@ const json_ = o => out_(JSON.stringify(o));
 function doPost(e) {
   let body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad json' }); }
-  if (!checkKey_(body.key)) return json_({ ok: false, error: 'wrong key' });
+  if (!checkWrite_(body.key)) return json_({ ok: false, error: 'wrong key' });
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return json_({ ok: false, error: 'فيه رفعة شغالة دلوقتي' });
@@ -144,6 +144,7 @@ function rebuildSnapshot_() {
 function doGet(e) {
   const p = (e && e.parameter) || {};
   CALLBACK_ = /^[A-Za-z_$][\w$]{0,40}$/.test(p.callback || '') ? p.callback : '';
+  if (p.action === 'ping') return json_({ ok: true, locked: !!prop_('ACCESS_KEY') });
   if (!checkKey_(p.key)) return json_({ ok: false, error: 'wrong key' });
   try {
     if (p.action === 'all') {
@@ -155,7 +156,7 @@ function doGet(e) {
       const c = compactCpo_(cpoFor_(SpreadsheetApp.openById(CFG.DATA_ID), [b]));
       return json_({ ok: true, barcode: b, cpo: c[b] || null });
     }
-    return json_({ ok: true });
+    return json_({ ok: true, locked: !!prop_('ACCESS_KEY') });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   }

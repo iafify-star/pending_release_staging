@@ -16,7 +16,7 @@
 
   // ===== الإعدادات =====
   const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxKevjP1BO8nDjs64kW7t--98bJ-w2l-62SVq_CaexYtozimXPWwDK05v4i6sA4vTlMZQ/exec'; // لينك الـ Web app (آخره /exec)
-  const ACCESS_KEY = '';      // اختياري: لو حطيت ACCESS_KEY في Script Properties
+  const ACCESS_KEY = '';      // اختياري: لو حطيت WRITE_KEY في Script Properties، اكتب نفس القيمة هنا
   const SITE_URL = 'https://pending-release-staging.iafify.workers.dev';      // لينك الموقع على Cloudflare (اختياري، علشان زرار "افتح الموقع")
   const WAREHOUSES = ['CAIID01', 'CAIID02'];
   const REPORT_WAREHOUSES = ['CAIID01', 'CAIID02', 'CAIID03', 'CAIID04', 'CAIID05', 'CAIID06', 'CAIID07'];

@@ -137,7 +137,7 @@
     <h3>الإعدادات</h3>
     <label>لينك الـ Apps Script (آخره /exec)</label>
     <input id="s-url" placeholder="https://script.google.com/macros/s/.../exec">
-    <label>المفتاح (اختياري)</label>
+    <label>كلمة سر الموقع (PIN)</label>
     <input id="s-key" type="password">
     <p><button id="s-save">حفظ</button></p>
   </section>
@@ -183,16 +183,30 @@ $('s-save').onclick = () => { store.set('prs_url', $('s-url').value.trim()); sto
 $('reload').onclick = () => refresh();
 
 let jpN = 0;
-function api(params) {
+class KeyError extends Error {}
+function finish(j) {
+  if (j && j.ok) return j;
+  if (j && j.error === 'wrong key') throw new KeyError('wrong key');
+  throw new Error((j && j.error) || 'حصل خطأ');
+}
+async function api(params) {
   const c = cfg();
+  const qs = new URLSearchParams(Object.assign({ key: c.key }, params));
+  // من غير أي حساب Google (بيشتغل على أي موبايل أو جهاز)
+  try {
+    const r = await fetch(c.url + '?' + qs, { credentials: 'omit', cache: 'no-store' });
+    if (r.ok) return finish(await r.json());
+  } catch (e) { if (e instanceof KeyError) throw e; }
+  // احتياطي: JSONP
   return new Promise((resolve, reject) => {
     const cb = '__prs' + (++jpN) + Date.now();
     const s = document.createElement('script');
     const done = () => { delete window[cb]; s.remove(); clearTimeout(t); };
-    const t = setTimeout(() => { done(); reject(new Error('الـ Apps Script مردش. اتأكد إنك عامل لوجين بإيميل noon في المتصفح ده.')); }, 120000);
-    window[cb] = j => { done(); j && j.ok ? resolve(j) : reject(new Error(j && j.error === 'wrong key' ? 'المفتاح غلط (⚙️)' : ((j && j.error) || 'حصل خطأ'))); };
-    s.onerror = () => { done(); reject(new Error('مقدرتش أوصل للـ Apps Script. اتأكد إنك عامل لوجين بإيميل noon.')); };
-    s.src = c.url + '?' + new URLSearchParams(Object.assign({ key: c.key, callback: cb }, params));
+    const t = setTimeout(() => { done(); reject(new Error('الـ Apps Script مردش. جرّب تاني كمان شوية.')); }, 120000);
+    window[cb] = j => { done(); try { resolve(finish(j)); } catch (e) { reject(e); } };
+    s.onerror = () => { done(); reject(new Error('مقدرتش أوصل للـ Apps Script.')); };
+    qs.set('callback', cb);
+    s.src = c.url + '?' + qs;
     document.head.appendChild(s);
   });
 }
@@ -764,15 +778,25 @@ async function route() {
     else if (location.hash === '#find') renderFind();
     else renderList();
   } catch (e) {
+    if (e instanceof KeyError) {
+      $('modes').innerHTML = '';
+      $('view').innerHTML = `<section style="max-width:420px;margin:30px auto;text-align:center">
+        <h3>🔒 الموقع محتاج كلمة سر</h3>
+        <p class="muted">${store.get('prs_key') ? 'كلمة السر غلط. اكتبها تاني.' : 'اكتب كلمة السر (PIN) اللي اتبعتتلك.'}</p>
+        <form id="pinF" style="display:flex;gap:8px"><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" style="flex:1;text-align:center;font-size:20px"><button>دخول</button></form>
+      </section>`;
+      $('pin').focus();
+      $('pinF').onsubmit = ev => { ev.preventDefault(); store.set('prs_key', $('pin').value.trim()); cache = null; route(); };
+      return;
+    }
     const u = cfg().url + '?action=ping';
     $('view').innerHTML = `<section><p class="err" style="margin-top:0">${esc(e.message)}</p>
-      <p>على الموبيل لازم المتصفح يكون عامل لوجين بإيميل الشغل <b>(@noon.com)</b>:</p>
+      <p>لو المشكلة استمرت:</p>
       <ol style="line-height:1.9;margin:0 0 10px;padding-inline-start:20px">
-        <li>دوس الزرار ده واعمل لوجين بإيميل noon لو طلب منك.</li>
-        <li>لو ظهرلك كلام فيه <b dir="ltr">"ok":true</b> يبقى تمام، ارجع هنا ودوس "جرّب تاني".</li>
-        <li>لو موبايلك فيه أكتر من حساب Google، خلي حساب noon هو الأساسي في المتصفح، أو افتح الموقع في متصفح تاني عامل فيه لوجين بإيميل noon بس.</li>
+        <li>دوس الزرار ده، لو ظهرلك كلام فيه <b dir="ltr">"ok":true</b> يبقى السيرفر شغال، ارجع ودوس "جرّب تاني".</li>
+        <li>اتأكد إن النت شغال على الموبيل.</li>
       </ol>
-      <p><a href="${esc(u)}" target="_blank" rel="noopener"><button>🔐 اعمل لوجين بإيميل noon</button></a> <button class="ghost" onclick="location.reload()">↻ جرّب تاني</button></p></section>`;
+      <p><a href="${esc(u)}" target="_blank" rel="noopener"><button>🔌 جرّب السيرفر</button></a> <button class="ghost" onclick="location.reload()">↻ جرّب تاني</button></p></section>`;
   }
 }
 window.addEventListener('hashchange', route);
